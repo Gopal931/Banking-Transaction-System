@@ -13,10 +13,9 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/**
- * Spring configuration for the bounded transaction worker thread pool
- * used by concurrent batch transaction processing.
- */
+ //Spring configuration for the bounded transaction worker thread pool
+ //used by concurrent batch transaction processing.
+ 
 @Configuration
 public class AsyncExecutorConfig {
 
