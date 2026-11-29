@@ -1,0 +1,15 @@
+[NOTE] Console stdout was not redirected to a file during the 2026-11-29T11:33:41+05:30 Maven run; this summary records the verified Maven Surefire output from backend/target/surefire-reports/ without re-running Maven.
+
+[INFO] Running com.newgen.banking.service.ConcurrencyAndDeadlockIntegrationTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 10.93 s -- in com.newgen.banking.service.ConcurrencyAndDeadlockIntegrationTest
+[INFO]
+[INFO] Results:
+[INFO]
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0
+[INFO]
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD SUCCESS
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  21.911 s
+[INFO] Finished at: 2026-11-29T11:33:41+05:30
+[INFO] ------------------------------------------------------------------------
