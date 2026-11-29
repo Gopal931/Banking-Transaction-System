@@ -4,9 +4,8 @@ import org.springframework.data.domain.Page;
 
 import java.util.List;
 
-/**
- * Generic paginated response DTO wrapping Spring Data Page metadata.
- */
+
+ //Generic paginated response DTO wrapping Spring Data Page metadata.
 public class PagedResponse<T> {
 
     private List<T> content;

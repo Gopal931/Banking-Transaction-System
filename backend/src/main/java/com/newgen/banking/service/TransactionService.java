@@ -183,9 +183,9 @@ public class TransactionService {
         return TransactionResponse.fromEntity(tx);
     }
 
-    /**
-     * Retrieves paginated transaction history for an account (as source or target), newest first.
-     */
+
+    //Retrieves paginated transaction history for an account (as source or target), newest first.
+    
     @Transactional(readOnly = true)
     public PagedResponse<TransactionResponse> getAccountTransactions(Long accountId, int page, int size) {
         if (page < 0) {

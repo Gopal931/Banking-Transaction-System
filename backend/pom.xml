@@ -16,6 +16,7 @@
 
 	<properties>
 		<java.version>25</java.version>
+		<byte-buddy.version>1.17.5</byte-buddy.version>
 	</properties>
 
 	<dependencies>
