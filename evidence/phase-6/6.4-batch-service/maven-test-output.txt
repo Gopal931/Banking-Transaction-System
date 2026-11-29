@@ -1,6 +1,0 @@
-[NOTE] Raw Maven console stdout was not redirected to a file during the 2026-11-29T14:11:50+05:30 run; this summary records the verified Surefire report from backend/target/surefire-reports/ without re-running Maven.
-
--------------------------------------------------------------------------------
-Test set: com.newgen.banking.service.BatchTransactionServiceIntegrationTest
--------------------------------------------------------------------------------
-Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 10.97 s -- in com.newgen.banking.service.BatchTransactionServiceIntegrationTest
