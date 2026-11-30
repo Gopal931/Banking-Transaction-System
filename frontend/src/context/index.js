@@ -1,2 +1,1 @@
-// Context folder barrel file
-export {};
+export { AuthProvider } from './AuthContext';

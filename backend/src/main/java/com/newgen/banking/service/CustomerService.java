@@ -4,7 +4,9 @@ import com.newgen.banking.dto.CustomerRequest;
 import com.newgen.banking.dto.CustomerResponse;
 import com.newgen.banking.exception.DuplicateEmailException;
 import com.newgen.banking.exception.ResourceNotFoundException;
+import com.newgen.banking.model.AppUser;
 import com.newgen.banking.model.Customer;
+import com.newgen.banking.repository.AppUserRepository;
 import com.newgen.banking.repository.CustomerRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,9 +18,11 @@ import java.util.List;
 public class CustomerService {
 
     private final CustomerRepository customerRepository;
+    private final AppUserRepository appUserRepository;
 
-    public CustomerService(CustomerRepository customerRepository) {
+    public CustomerService(CustomerRepository customerRepository, AppUserRepository appUserRepository) {
         this.customerRepository = customerRepository;
+        this.appUserRepository = appUserRepository;
     }
 
     @Transactional
@@ -76,6 +80,12 @@ public class CustomerService {
                 throw new DuplicateEmailException("A customer with email '" + normalizedEmail + "' already exists");
             }
         });
+        appUserRepository.findByEmailIgnoreCase(normalizedEmail).ifPresent(existingUser -> {
+            Long linkedCustomerId = existingUser.getCustomer() != null ? existingUser.getCustomer().getId() : null;
+            if (!id.equals(linkedCustomerId)) {
+                throw new DuplicateEmailException("A user with email '" + normalizedEmail + "' already exists");
+            }
+        });
 
         customer.setFirstName(request.getFirstName().trim());
         customer.setLastName(request.getLastName().trim());
@@ -84,6 +94,10 @@ public class CustomerService {
         customer.setUpdatedAt(OffsetDateTime.now());
 
         Customer updatedCustomer = customerRepository.save(customer);
+        appUserRepository.findByCustomerId(id).ifPresent(appUser -> {
+            appUser.setEmail(normalizedEmail);
+            appUserRepository.save(appUser);
+        });
         return CustomerResponse.fromEntity(updatedCustomer);
     }
 }

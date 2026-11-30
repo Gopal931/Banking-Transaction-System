@@ -6,6 +6,7 @@ import AdminLoginPage from '../pages/auth/AdminLoginPage';
 import CustomerDashboard from '../pages/customer/CustomerDashboard';
 import AdminDashboard from '../pages/admin/AdminDashboard';
 import PlaceholderPage from '../components/PlaceholderPage';
+import ProtectedAdminRoute from '../components/ProtectedAdminRoute';
 
 /**
  * Central routing configuration for Banking Transaction Processing System.
@@ -16,7 +17,7 @@ export default function AppRoutes() {
       {/* Root redirects to Customer Login */}
       <Route path="/" element={<Navigate to="/customer/login" replace />} />
 
-      {/* Authentication Routes (UI Prototypes) */}
+      {/* Authentication Routes */}
       <Route path="/customer/login" element={<CustomerLoginPage />} />
       <Route path="/admin/login" element={<AdminLoginPage />} />
 
@@ -66,60 +67,62 @@ export default function AppRoutes() {
         />
       </Route>
 
-      {/* Admin Console Nested Routes */}
-      <Route path="/admin" element={<AdminLayout />}>
-        <Route index element={<Navigate to="/admin/dashboard" replace />} />
-        <Route path="dashboard" element={<AdminDashboard />} />
-        <Route
-          path="customers"
-          element={
-            <PlaceholderPage
-              title="Customer Management"
-              description="Directory of all banking clients, KYC verification, and account onboarding."
-              backUrl="/admin/dashboard"
-            />
-          }
-        />
-        <Route
-          path="accounts"
-          element={
-            <PlaceholderPage
-              title="Accounts Registry"
-              description="System-wide account directory, balance adjustments, freeze, and close controls."
-              backUrl="/admin/dashboard"
-            />
-          }
-        />
-        <Route
-          path="transactions"
-          element={
-            <PlaceholderPage
-              title="Global Transaction Log"
-              description="Real-time transaction stream and audit logs across the financial institution."
-              backUrl="/admin/dashboard"
-            />
-          }
-        />
-        <Route
-          path="failed-transactions"
-          element={
-            <PlaceholderPage
-              title="Failed & Disputed Transactions"
-              description="Investigate rejected payments, insufficient balance alerts, and system exceptions."
-              backUrl="/admin/dashboard"
-            />
-          }
-        />
-        <Route
-          path="reports"
-          element={
-            <PlaceholderPage
-              title="Financial Reports & Auditing"
-              description="Daily settlement totals, reconciliation reports, and regulatory audit exports."
-              backUrl="/admin/dashboard"
-            />
-          }
-        />
+      {/* Protected Admin Console Nested Routes */}
+      <Route element={<ProtectedAdminRoute />}>
+        <Route path="/admin" element={<AdminLayout />}>
+          <Route index element={<Navigate to="/admin/dashboard" replace />} />
+          <Route path="dashboard" element={<AdminDashboard />} />
+          <Route
+            path="customers"
+            element={
+              <PlaceholderPage
+                title="Customer Management"
+                description="Directory of all banking clients, KYC verification, and account onboarding."
+                backUrl="/admin/dashboard"
+              />
+            }
+          />
+          <Route
+            path="accounts"
+            element={
+              <PlaceholderPage
+                title="Accounts Registry"
+                description="System-wide account directory, balance adjustments, freeze, and close controls."
+                backUrl="/admin/dashboard"
+              />
+            }
+          />
+          <Route
+            path="transactions"
+            element={
+              <PlaceholderPage
+                title="Global Transaction Log"
+                description="Real-time transaction stream and audit logs across the financial institution."
+                backUrl="/admin/dashboard"
+              />
+            }
+          />
+          <Route
+            path="failed-transactions"
+            element={
+              <PlaceholderPage
+                title="Failed & Disputed Transactions"
+                description="Investigate rejected payments, insufficient balance alerts, and system exceptions."
+                backUrl="/admin/dashboard"
+              />
+            }
+          />
+          <Route
+            path="reports"
+            element={
+              <PlaceholderPage
+                title="Financial Reports & Auditing"
+                description="Daily settlement totals, reconciliation reports, and regulatory audit exports."
+                backUrl="/admin/dashboard"
+              />
+            }
+          />
+        </Route>
       </Route>
 
       {/* Catch-all redirect */}

@@ -1,0 +1,277 @@
+package com.newgen.banking.service;
+
+import com.newgen.banking.dto.ActivateAccountRequest;
+import com.newgen.banking.dto.ActivationInvitationResponse;
+import com.newgen.banking.dto.ActivationValidationResponse;
+import com.newgen.banking.dto.AuthResponse;
+import com.newgen.banking.dto.CustomerRequest;
+import com.newgen.banking.dto.LoginRequest;
+import com.newgen.banking.exception.ConflictException;
+import com.newgen.banking.exception.DuplicateEmailException;
+import com.newgen.banking.exception.InvalidRequestException;
+import com.newgen.banking.exception.UnauthorizedException;
+import com.newgen.banking.model.Account;
+import com.newgen.banking.model.AppUser;
+import com.newgen.banking.model.Customer;
+import com.newgen.banking.model.CustomerActivationToken;
+import com.newgen.banking.model.RevokedJwt;
+import com.newgen.banking.repository.AccountRepository;
+import com.newgen.banking.repository.AppUserRepository;
+import com.newgen.banking.repository.CustomerActivationTokenRepository;
+import com.newgen.banking.repository.CustomerRepository;
+import com.newgen.banking.repository.RevokedJwtRepository;
+import com.newgen.banking.security.JwtProperties;
+import com.newgen.banking.security.JwtService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mock.env.MockEnvironment;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+
+import java.nio.charset.StandardCharsets;
+import java.time.OffsetDateTime;
+import java.util.Base64;
+import java.util.List;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class AuthServiceTest {
+
+    @Mock
+    private AppUserRepository appUserRepository;
+
+    @Mock
+    private CustomerRepository customerRepository;
+
+    @Mock
+    private AccountRepository accountRepository;
+
+    @Mock
+    private CustomerActivationTokenRepository activationTokenRepository;
+
+    @Mock
+    private RevokedJwtRepository revokedJwtRepository;
+
+    private PasswordEncoder passwordEncoder;
+    private JwtService jwtService;
+    private AuthPersistenceService authPersistenceService;
+    private AuthService authService;
+
+    @BeforeEach
+    void setUp() {
+        passwordEncoder = new BCryptPasswordEncoder(4);
+        JwtProperties jwtProperties = new JwtProperties();
+        jwtProperties.setSecret(Base64.getEncoder().encodeToString(
+                "unit-test-auth-service-jwt-secret-key-256-bits!!".getBytes(StandardCharsets.UTF_8)));
+        jwtProperties.setExpirationMs(3_600_000L);
+        jwtService = new JwtService(jwtProperties);
+        authPersistenceService = new AuthPersistenceService(appUserRepository, accountRepository, passwordEncoder);
+        authService = new AuthService(
+                authPersistenceService,
+                appUserRepository,
+                customerRepository,
+                accountRepository,
+                activationTokenRepository,
+                revokedJwtRepository,
+                jwtService,
+                passwordEncoder,
+                new MockEnvironment(),
+                15L,
+                true,
+                false
+        );
+    }
+
+    @Test
+    @DisplayName("1. Admin and customer (with 0 accounts) logins succeed and return JWT")
+    void testAdminAndZeroAccountCustomerLogin() {
+        AppUser admin = new AppUser("admin@newgenbank.local", "ADMIN", null, "ACTIVE");
+        admin.setId(1L);
+        admin.setPasswordHash(passwordEncoder.encode("AdminPass@123"));
+        when(appUserRepository.findByEmailIgnoreCaseForUpdate("admin@newgenbank.local"))
+                .thenReturn(Optional.of(admin));
+        when(appUserRepository.save(any(AppUser.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        AuthResponse adminAuth = authService.adminLogin(new LoginRequest("admin@newgenbank.local", "AdminPass@123"));
+        assertThat(adminAuth.role()).isEqualTo("ADMIN");
+        assertThat(adminAuth.customerId()).isNull();
+        assertThat(adminAuth.accountCount()).isNull();
+        assertThat(adminAuth.accessToken()).isNotBlank();
+
+        Customer customer = new Customer("Alex", "Morgan", "alex@example.com", "+1-555-0101", "ACTIVE");
+        customer.setId(50L);
+        AppUser customerUser = new AppUser("alex@example.com", "CUSTOMER", customer, "ACTIVE");
+        customerUser.setId(2L);
+        customerUser.setPasswordHash(passwordEncoder.encode("CustPass@123"));
+
+        when(appUserRepository.findByEmailIgnoreCaseForUpdate("alex@example.com"))
+                .thenReturn(Optional.of(customerUser));
+        when(accountRepository.findByCustomerId(50L)).thenReturn(List.of());
+
+        AuthResponse custAuth = authService.customerLogin(new LoginRequest("alex@example.com", "CustPass@123"));
+        assertThat(custAuth.role()).isEqualTo("CUSTOMER");
+        assertThat(custAuth.customerId()).isEqualTo(50L);
+        assertThat(custAuth.accountCount()).isZero();
+        assertThat(custAuth.accessToken()).isNotBlank();
+    }
+
+    @Test
+    @DisplayName("2. Invalid password locks after 5 attempts, expired lock unlocks, and success resets counter")
+    void testLockoutExpiredLockAndReset() {
+        AppUser admin = new AppUser("admin@newgenbank.local", "ADMIN", null, "ACTIVE");
+        admin.setId(1L);
+        admin.setPasswordHash(passwordEncoder.encode("Correct@123"));
+        when(appUserRepository.findByEmailIgnoreCaseForUpdate("admin@newgenbank.local"))
+                .thenReturn(Optional.of(admin));
+        when(appUserRepository.save(any(AppUser.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        for (int i = 0; i < 5; i++) {
+            assertThatThrownBy(() -> authService.adminLogin(
+                    new LoginRequest("admin@newgenbank.local", "Wrong@123")))
+                    .isInstanceOf(UnauthorizedException.class)
+                    .hasMessage("Invalid email or password");
+        }
+        assertThat(admin.getStatus()).isEqualTo("LOCKED");
+        assertThat(admin.getFailedLoginAttempts()).isEqualTo(5);
+        assertThat(admin.getLockedUntil()).isAfter(OffsetDateTime.now());
+
+        // Locked account rejects even correct password with generic 401
+        assertThatThrownBy(() -> authService.adminLogin(
+                new LoginRequest("admin@newgenbank.local", "Correct@123")))
+                .isInstanceOf(UnauthorizedException.class)
+                .hasMessage("Invalid email or password");
+
+        // Expired lock auto-unlocks and resets failedLoginAttempts on valid login
+        admin.setLockedUntil(OffsetDateTime.now().minusMinutes(1));
+        AuthResponse ok = authService.adminLogin(new LoginRequest("admin@newgenbank.local", "Correct@123"));
+        assertThat(ok.accessToken()).isNotBlank();
+        assertThat(admin.getStatus()).isEqualTo("ACTIVE");
+        assertThat(admin.getFailedLoginAttempts()).isZero();
+        assertThat(admin.getLockedUntil()).isNull();
+    }
+
+    @Test
+    @DisplayName("3. Unknown email returns generic 401 without revealing existence")
+    void testUnknownEmailGenericError() {
+        when(appUserRepository.findByEmailIgnoreCaseForUpdate("nobody@example.com")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> authService.customerLogin(new LoginRequest("nobody@example.com", "Any@1234")))
+                .isInstanceOf(UnauthorizedException.class)
+                .hasMessage("Invalid email or password");
+    }
+
+    @Test
+    @DisplayName("4. Activation invitation stores SHA-256 hash, validates, activates once, and rejects reuse/expiry")
+    void testActivationLifecycleAndProductionGuard() {
+        Customer customer = new Customer("Jane", "Doe", "jane@example.com", "+1-555-0102", "ACTIVE");
+        customer.setId(11L);
+        when(customerRepository.findById(11L)).thenReturn(Optional.of(customer));
+        when(appUserRepository.findByCustomerId(11L)).thenReturn(Optional.empty());
+        when(appUserRepository.existsByEmailIgnoreCase("jane@example.com")).thenReturn(false);
+        when(appUserRepository.save(any(AppUser.class))).thenAnswer(inv -> {
+            AppUser u = inv.getArgument(0);
+            if (u.getId() == null) u.setId(22L);
+            return u;
+        });
+
+        ActivationInvitationResponse invite = authService.createActivationInvitation(11L);
+        assertThat(invite.activationToken()).isNotBlank();
+        assertThat(invite.activationPath()).contains(invite.activationToken());
+
+        ArgumentCaptor<CustomerActivationToken> tokenCaptor = ArgumentCaptor.forClass(CustomerActivationToken.class);
+        verify(activationTokenRepository).save(tokenCaptor.capture());
+        CustomerActivationToken storedToken = tokenCaptor.getValue();
+        assertThat(storedToken.getTokenHash()).hasSize(64);
+        assertThat(storedToken.getTokenHash()).isNotEqualTo(invite.activationToken());
+
+        when(activationTokenRepository.findByTokenHash(storedToken.getTokenHash()))
+                .thenReturn(Optional.of(storedToken));
+        ActivationValidationResponse validResp = authService.validateActivationToken(invite.activationToken());
+        assertThat(validResp.valid()).isTrue();
+        assertThat(validResp.email()).isEqualTo("jane@example.com");
+
+        when(activationTokenRepository.findByTokenHashForUpdate(storedToken.getTokenHash()))
+                .thenReturn(Optional.of(storedToken));
+        authService.activateAccount(new ActivateAccountRequest(invite.activationToken(), "Strong@123"));
+        assertThat(storedToken.getUser().getStatus()).isEqualTo("ACTIVE");
+        assertThat(storedToken.getUsedAt()).isNotNull();
+
+        // Reuse rejected with 409 Conflict
+        assertThatThrownBy(() -> authService.activateAccount(
+                new ActivateAccountRequest(invite.activationToken(), "Another@123")))
+                .isInstanceOf(ConflictException.class);
+
+        // Expired token rejected
+        storedToken.setUsedAt(null);
+        storedToken.setExpiresAt(OffsetDateTime.now().minusMinutes(5));
+        assertThatThrownBy(() -> authService.activateAccount(
+                new ActivateAccountRequest(invite.activationToken(), "Strong@123")))
+                .isInstanceOf(InvalidRequestException.class);
+
+        // Production mode never exposes raw activation token
+        MockEnvironment prodEnv = new MockEnvironment();
+        prodEnv.setActiveProfiles("prod");
+        AuthService prodAuthService = new AuthService(
+                authPersistenceService, appUserRepository, customerRepository, accountRepository,
+                activationTokenRepository, revokedJwtRepository, jwtService, passwordEncoder,
+                prodEnv, 15L, false, false);
+
+        assertThatThrownBy(() -> prodAuthService.createActivationInvitation(11L))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Email delivery is not configured");
+    }
+
+    @Test
+    @DisplayName("5. Logout revokes JWT jti idempotently and CustomerService synchronizes email updates")
+    void testLogoutAndCustomerEmailSync() {
+        AppUser user = new AppUser("sync@example.com", "ADMIN", null, "ACTIVE");
+        user.setId(5L);
+        String jwt = jwtService.generateAccessToken(user);
+
+        when(revokedJwtRepository.existsByJti(any())).thenReturn(false).thenReturn(true);
+        authService.logout("Bearer " + jwt);
+        authService.logout("Bearer " + jwt);
+        verify(revokedJwtRepository, times(1)).save(any(RevokedJwt.class));
+
+        // Customer email sync
+        Customer customer = new Customer("Old", "Name", "old@example.com", "+1-555-0100", "ACTIVE");
+        customer.setId(77L);
+        AppUser linkedUser = new AppUser("old@example.com", "CUSTOMER", customer, "ACTIVE");
+        linkedUser.setId(88L);
+
+        when(customerRepository.findById(77L)).thenReturn(Optional.of(customer));
+        when(customerRepository.findByEmail("new@example.com")).thenReturn(Optional.empty());
+        when(appUserRepository.findByEmailIgnoreCase("new@example.com")).thenReturn(Optional.empty());
+        when(customerRepository.save(any(Customer.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(appUserRepository.findByCustomerId(77L)).thenReturn(Optional.of(linkedUser));
+
+        CustomerService customerService = new CustomerService(customerRepository, appUserRepository);
+        customerService.updateCustomer(77L, new CustomerRequest("Old", "Name", "  NEW@Example.COM ", "+1-555-0100"));
+
+        assertThat(customer.getEmail()).isEqualTo("new@example.com");
+        assertThat(linkedUser.getEmail()).isEqualTo("new@example.com");
+        verify(appUserRepository).save(linkedUser);
+
+        // Duplicate email conflict with another AppUser
+        AppUser otherUser = new AppUser("taken@example.com", "ADMIN", null, "ACTIVE");
+        otherUser.setId(99L);
+        when(customerRepository.findByEmail("taken@example.com")).thenReturn(Optional.empty());
+        when(appUserRepository.findByEmailIgnoreCase("taken@example.com")).thenReturn(Optional.of(otherUser));
+
+        assertThatThrownBy(() -> customerService.updateCustomer(
+                77L, new CustomerRequest("Old", "Name", "taken@example.com", "+1-555-0100")))
+                .isInstanceOf(DuplicateEmailException.class);
+    }
+}

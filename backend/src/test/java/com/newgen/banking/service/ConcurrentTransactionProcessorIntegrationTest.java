@@ -48,6 +48,7 @@ import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -411,6 +412,7 @@ class ConcurrentTransactionProcessorIntegrationTest {
                     """.formatted(account.getId());
 
             mockMvc.perform(post("/api/transactions/deposit")
+                            .with(user("1").roles("CUSTOMER"))
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(payload))
                     .andExpect(status().isServiceUnavailable())
@@ -536,7 +538,8 @@ class ConcurrentTransactionProcessorIntegrationTest {
     @Test
     @DisplayName("11. Real Spring MVC GET /api/transactions/not-a-number returns HTTP 400 ErrorResponse safely")
     void testRealSpringMvcTypeMismatchReturns400Safely() throws Exception {
-        mockMvc.perform(get("/api/transactions/not-a-number"))
+        mockMvc.perform(get("/api/transactions/not-a-number")
+                        .with(user("1").roles("CUSTOMER")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.timestamp").exists())
                 .andExpect(jsonPath("$.status").value(400))
@@ -549,6 +552,7 @@ class ConcurrentTransactionProcessorIntegrationTest {
 
     private int performDepositStatus(String idempotencyKey, String payload) throws Exception {
         MvcResult result = mockMvc.perform(post("/api/transactions/deposit")
+                        .with(user("1").roles("CUSTOMER"))
                         .header("Idempotency-Key", idempotencyKey)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload))

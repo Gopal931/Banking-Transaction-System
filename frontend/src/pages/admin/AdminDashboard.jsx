@@ -18,8 +18,8 @@ import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet';
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import StatCard from '../../components/StatCard';
+import { useAuth } from '../../hooks';
 
-// Sample static demonstration data for Admin (Task 7)
 const DEMO_FAILED_TRANSACTIONS = [
   { id: 'FTX-901', customer: 'Johnathan Doe', account: '•••• •••• 4102', amount: '$1,200.00', reason: 'Insufficient Account Balance', time: '12 mins ago' },
   { id: 'FTX-902', customer: 'Sarah Connor', account: '•••• •••• 9811', amount: '$15,000.00', reason: 'Daily Transfer Limit Exceeded', time: '1 hour ago' },
@@ -28,12 +28,14 @@ const DEMO_FAILED_TRANSACTIONS = [
 ];
 
 export default function AdminDashboard() {
+  const { user } = useAuth();
+
   return (
     <Box sx={{ maxWidth: 1200, mx: 'auto' }}>
-      {/* Demo Notice Banner */}
-      <Alert severity="warning" sx={{ mb: 3 }}>
-        <strong>Admin Prototype Demo:</strong> Displaying static administrative metrics and failure logs.
-        Operational banking metrics will connect to real database queries in later phases.
+      <Alert severity="success" sx={{ mb: 3 }}>
+        Authenticated as <strong>{user?.email || 'Administrator'}</strong> (Role:{' '}
+        <strong>{user?.role || 'ADMIN'}</strong>). Session verified via{' '}
+        <code>/api/auth/me</code>.
       </Alert>
 
       {/* Header */}
@@ -42,11 +44,11 @@ export default function AdminDashboard() {
           Admin Dashboard
         </Typography>
         <Typography variant="body2" color="text.secondary">
-          System-wide customer accounts, transaction volume, and risk monitoring (Demo Data)
+          System-wide customer accounts, transaction volume, and risk monitoring
         </Typography>
       </Box>
 
-      {/* KPI Stat Cards (Task 7) */}
+      {/* KPI Stat Cards */}
       <Box
         sx={{
           display: 'grid',
@@ -58,28 +60,28 @@ export default function AdminDashboard() {
         <StatCard
           title="Total Customers"
           value="1,428"
-          subtitle="Registered banking clients"
+          subtitle="Registered banking clients (sample)"
           icon={<PeopleIcon />}
           color="#0f3a68"
         />
         <StatCard
           title="Total Accounts"
           value="2,894"
-          subtitle="Checking, Savings & CDs"
+          subtitle="Checking, Savings & CDs (sample)"
           icon={<AccountBalanceWalletIcon />}
           color="#00838f"
         />
         <StatCard
           title="Total Transactions"
           value="48,390"
-          subtitle="Processed this month"
+          subtitle="Processed this month (sample)"
           icon={<ReceiptLongIcon />}
           color="#2e7d32"
         />
         <StatCard
           title="Failed Transactions"
           value="14"
-          subtitle="Flagged for admin review"
+          subtitle="Flagged for admin review (sample)"
           icon={<WarningAmberIcon />}
           color="#d32f2f"
         />
@@ -91,13 +93,13 @@ export default function AdminDashboard() {
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
             <Box>
               <Typography variant="h6" sx={{ fontWeight: 600 }}>
-                Recent Failed / Flagged Transactions (Demo Data)
+                Recent Failed / Flagged Transactions (Sample View)
               </Typography>
               <Typography variant="caption" color="text.secondary">
-                Requires manual operator inspection or exception resolution
+                Operational metrics will connect to admin reporting endpoints in later steps
               </Typography>
             </Box>
-            <Chip label="Demo Log" size="small" color="error" variant="outlined" />
+            <Chip label="Sample Data" size="small" color="error" variant="outlined" />
           </Box>
           <Divider sx={{ mb: 2 }} />
 

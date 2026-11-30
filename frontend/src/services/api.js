@@ -1,23 +1,109 @@
 import axios from 'axios';
 
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080';
+const AUTH_TOKEN_KEY = 'banking_access_token';
+const PUBLIC_AUTH_PATHS = [
+  '/api/auth/admin/login',
+  '/api/auth/customer/login',
+  '/api/auth/activate',
+  '/api/auth/activation/validate',
+];
+
+export const getStoredToken = () => {
+  try {
+    return window.localStorage.getItem(AUTH_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+};
+
+export const setStoredToken = (token) => {
+  try {
+    if (token) {
+      window.localStorage.setItem(AUTH_TOKEN_KEY, token);
+    }
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+};
+
+export const clearStoredToken = () => {
+  try {
+    window.localStorage.removeItem(AUTH_TOKEN_KEY);
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+};
+
 /**
  * Central Axios instance for the Banking Transaction Processing System frontend.
- * Preconfigured with the backend base URL (http://localhost:8080).
- * Note: Authentication tokens are not attached in Phase 1.
+ * Configured via VITE_API_BASE_URL (default: http://localhost:8080).
  */
 const api = axios.create({
-  baseURL: 'http://localhost:8080',
-  timeout: 5000,
+  baseURL: API_BASE_URL,
+  timeout: 10000,
   headers: {
     'Content-Type': 'application/json',
   },
 });
+
+api.interceptors.request.use(
+  (config) => {
+    const token = getStoredToken();
+    if (token) {
+      config.headers = config.headers || {};
+      config.headers.Authorization = `Bearer ${token}`;
+    }
+    return config;
+  },
+  (error) => Promise.reject(error)
+);
+
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const status = error?.response?.status;
+    const requestUrl = error?.config?.url || '';
+    const isPublicAuthRequest = PUBLIC_AUTH_PATHS.some((path) => requestUrl.includes(path));
+
+    if (status === 401 && !isPublicAuthRequest) {
+      clearStoredToken();
+      window.dispatchEvent(new Event('auth:unauthorized'));
+    }
+
+    return Promise.reject(error);
+  }
+);
 
 /**
  * Health check helper calling GET /api/health.
  */
 export const getHealthStatus = async () => {
   const response = await api.get('/api/health');
+  return response.data;
+};
+
+/**
+ * Authenticate an administrator via POST /api/auth/admin/login.
+ */
+export const adminLogin = async ({ email, password }) => {
+  const response = await api.post('/api/auth/admin/login', { email, password });
+  return response.data;
+};
+
+/**
+ * Retrieve the currently authenticated user profile via GET /api/auth/me.
+ */
+export const getCurrentUser = async () => {
+  const response = await api.get('/api/auth/me');
+  return response.data;
+};
+
+/**
+ * Revoke the active JWT via POST /api/auth/logout.
+ */
+export const logoutSession = async () => {
+  const response = await api.post('/api/auth/logout');
   return response.data;
 };
 

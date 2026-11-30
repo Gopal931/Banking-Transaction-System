@@ -2,6 +2,7 @@ package com.newgen.banking.controller;
 
 import com.newgen.banking.exception.GlobalExceptionHandler;
 import com.newgen.banking.model.Customer;
+import com.newgen.banking.repository.AppUserRepository;
 import com.newgen.banking.repository.CustomerRepository;
 import com.newgen.banking.service.AccountService;
 import com.newgen.banking.service.CustomerService;
@@ -36,7 +37,8 @@ class CustomerControllerTest {
     void setUp() {
         inMemoryRepo = new InMemoryCustomerRepository();
         accountRepo = new AccountControllerTest.InMemoryAccountRepository();
-        CustomerService customerService = new CustomerService(inMemoryRepo);
+        CustomerService customerService = new CustomerService(
+                inMemoryRepo, org.mockito.Mockito.mock(AppUserRepository.class));
         AccountService accountService = new AccountService(accountRepo, inMemoryRepo);
         CustomerController customerController = new CustomerController(customerService, accountService);
 

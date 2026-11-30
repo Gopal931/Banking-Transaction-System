@@ -1,2 +1,1 @@
-// Custom Hooks barrel file
-export {};
+export { useAuth } from './useAuth';

@@ -27,6 +27,7 @@ import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import AssessmentIcon from '@mui/icons-material/Assessment';
 import LogoutIcon from '@mui/icons-material/Logout';
 import PersonIcon from '@mui/icons-material/Person';
+import { useAuth } from '../hooks';
 
 const DRAWER_WIDTH = 260;
 
@@ -41,14 +42,31 @@ const adminNavItems = [
 
 export default function AdminLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const navigate = useNavigate();
   const location = useLocation();
+  const { user, logout } = useAuth();
 
   const handleDrawerToggle = () => {
     setMobileOpen(!mobileOpen);
   };
+
+  const handleLogout = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await logout();
+      navigate('/admin/login', { replace: true });
+    } finally {
+      setLoggingOut(false);
+    }
+  };
+
+  const adminDisplayName = user
+    ? `${user.firstName || 'System'} ${user.lastName || 'Administrator'}`.trim()
+    : 'System Administrator';
 
   const drawerContent = (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
@@ -103,8 +121,9 @@ export default function AdminLayout() {
           startIcon={<PersonIcon />}
           onClick={() => navigate('/customer/login')}
           sx={{ mb: 1.5 }}
+          disabled={loggingOut}
         >
-          Switch to Customer Portal
+          Customer Portal
         </Button>
         <Button
           fullWidth
@@ -112,9 +131,10 @@ export default function AdminLayout() {
           color="inherit"
           size="small"
           startIcon={<LogoutIcon />}
-          onClick={() => navigate('/admin/login')}
+          onClick={handleLogout}
+          disabled={loggingOut}
         >
-          Logout Admin Demo
+          {loggingOut ? 'Signing Out...' : 'Logout'}
         </Button>
       </Box>
     </Box>
@@ -146,13 +166,26 @@ export default function AdminLayout() {
             <Typography variant="h6" noWrap sx={{ fontWeight: 600 }}>
               Administration Console
             </Typography>
-            <Chip label="Admin Prototype" size="small" color="secondary" variant="outlined" />
+            <Chip label="Admin Session" size="small" color="secondary" variant="outlined" />
           </Box>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Typography variant="body2" sx={{ display: { xs: 'none', sm: 'block' }, fontWeight: 500 }}>
-              System Administrator (Demo)
-            </Typography>
-            <IconButton color="inherit" onClick={() => navigate('/admin/login')} title="Logout">
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+            <Box sx={{ display: { xs: 'none', sm: 'block' }, textAlign: 'right' }}>
+              <Typography variant="body2" sx={{ fontWeight: 600, lineHeight: 1.2 }}>
+                {adminDisplayName}
+              </Typography>
+              {user?.email && (
+                <Typography variant="caption" color="text.secondary">
+                  {user.email}
+                </Typography>
+              )}
+            </Box>
+            <IconButton
+              color="inherit"
+              onClick={handleLogout}
+              title="Logout"
+              aria-label="Logout"
+              disabled={loggingOut}
+            >
               <LogoutIcon fontSize="small" />
             </IconButton>
           </Box>
