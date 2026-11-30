@@ -6,6 +6,7 @@ import com.newgen.banking.dto.TransferRequest;
 import com.newgen.banking.dto.WithdrawRequest;
 import com.newgen.banking.exception.ConflictException;
 import com.newgen.banking.exception.InvalidRequestException;
+import com.newgen.banking.exception.TransactionTimeoutException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -30,12 +31,15 @@ public class IdempotentTransactionService {
 
     private final TransactionService transactionService;
     private final ConcurrentTransactionProcessor concurrentTransactionProcessor;
+    private final FailedTransactionService failedTransactionService;
 
     public IdempotentTransactionService(
             TransactionService transactionService,
-            ConcurrentTransactionProcessor concurrentTransactionProcessor) {
+            ConcurrentTransactionProcessor concurrentTransactionProcessor,
+            FailedTransactionService failedTransactionService) {
         this.transactionService = transactionService;
         this.concurrentTransactionProcessor = concurrentTransactionProcessor;
+        this.failedTransactionService = failedTransactionService;
     }
 
     public IdempotentOutcome deposit(DepositRequest request, String idempotencyKey) {
@@ -78,7 +82,14 @@ public class IdempotentTransactionService {
             String rawKey, ExpectedPayload expected, Supplier<TransactionResponse> operation) {
 
         if (rawKey == null) {
-            return new IdempotentOutcome(concurrentTransactionProcessor.execute(operation), false);
+            try {
+                return new IdempotentOutcome(concurrentTransactionProcessor.execute(operation), false);
+            } catch (TransactionTimeoutException ex) {
+                throw ex;
+            } catch (RuntimeException ex) {
+                recordFailureSafely(expected, ex);
+                throw ex;
+            }
         }
 
         String key = validateAndNormalizeKey(rawKey);
@@ -98,7 +109,26 @@ public class IdempotentTransactionService {
             if (raced.isPresent()) {
                 return resolveReplay(raced.get(), expected);
             }
+            recordFailureSafely(expected, ex);
             throw ex;
+        } catch (TransactionTimeoutException ex) {
+            throw ex;
+        } catch (RuntimeException ex) {
+            recordFailureSafely(expected, ex);
+            throw ex;
+        }
+    }
+
+    private void recordFailureSafely(ExpectedPayload expected, Throwable failure) {
+        try {
+            failedTransactionService.recordFailure(
+                    expected.transactionType(),
+                    expected.sourceAccountId(),
+                    expected.targetAccountId(),
+                    expected.amount(),
+                    failure);
+        } catch (RuntimeException ex) {
+            log.warn("Failed to record failed_transaction entry for {}", expected.transactionType());
         }
     }
 

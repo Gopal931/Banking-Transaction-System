@@ -22,6 +22,7 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -64,6 +65,9 @@ class IdempotencyIntegrationTest {
     @Autowired
     private TransactionAuditRepository transactionAuditRepository;
 
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
     private final List<Long> createdAccountIds = new ArrayList<>();
 
     @AfterEach
@@ -72,6 +76,12 @@ class IdempotencyIntegrationTest {
             return;
         }
         try {
+            for (Long accountId : createdAccountIds) {
+                jdbcTemplate.update(
+                        "DELETE FROM failed_transaction WHERE source_account_id = ? OR target_account_id = ?",
+                        accountId, accountId);
+            }
+
             for (Long accountId : createdAccountIds) {
                 List<TransactionAudit> audits = transactionAuditRepository.findByAccountId(accountId);
                 if (!audits.isEmpty()) {

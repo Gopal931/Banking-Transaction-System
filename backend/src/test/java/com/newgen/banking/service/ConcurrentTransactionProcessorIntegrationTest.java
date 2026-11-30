@@ -26,6 +26,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -45,6 +46,9 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -72,6 +76,9 @@ class ConcurrentTransactionProcessorIntegrationTest {
     private TransactionService transactionService;
 
     @Autowired
+    private FailedTransactionService failedTransactionService;
+
+    @Autowired
     private GlobalExceptionHandler globalExceptionHandler;
 
     @Autowired
@@ -90,6 +97,9 @@ class ConcurrentTransactionProcessorIntegrationTest {
     @Autowired
     private TransactionAuditRepository transactionAuditRepository;
 
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
     private final List<Long> createdAccountIds = new ArrayList<>();
 
     @AfterEach
@@ -98,6 +108,12 @@ class ConcurrentTransactionProcessorIntegrationTest {
             return;
         }
         try {
+            for (Long accountId : createdAccountIds) {
+                jdbcTemplate.update(
+                        "DELETE FROM failed_transaction WHERE source_account_id = ? OR target_account_id = ?",
+                        accountId, accountId);
+            }
+
             for (Long accountId : createdAccountIds) {
                 List<TransactionAudit> audits = transactionAuditRepository.findByAccountId(accountId);
                 if (!audits.isEmpty()) {
@@ -437,7 +453,8 @@ class ConcurrentTransactionProcessorIntegrationTest {
         ConcurrentTransactionProcessor shortTimeoutProcessor =
                 new ConcurrentTransactionProcessor(transactionExecutor, 50L);
         IdempotentTransactionService timeoutOrchestrator =
-                new IdempotentTransactionService(delayedTransactionService, shortTimeoutProcessor);
+                new IdempotentTransactionService(
+                        delayedTransactionService, shortTimeoutProcessor, failedTransactionService);
         TransactionController controller =
                 new TransactionController(transactionService, timeoutOrchestrator);
         MockMvc timeoutMockMvc = MockMvcBuilders.standaloneSetup(controller)
@@ -458,6 +475,76 @@ class ConcurrentTransactionProcessorIntegrationTest {
                         "Transaction processing timed out. Please check transaction status before retrying."));
 
         assertThat(workerCompleted.await(5, TimeUnit.SECONDS)).isTrue();
+    }
+
+    @Test
+    @DisplayName("10. Concurrent duplicate TRANSFER requests with same Idempotency-Key execute once and create no failed record")
+    void testConcurrentDuplicateTransferIdempotencyKeyExecutesOnce() throws Exception {
+        Account source = createTemporaryAccount(new BigDecimal("2000.00"));
+        Account target = createTemporaryAccount(new BigDecimal("1000.00"));
+        Long sourceId = source.getId();
+        Long targetId = target.getId();
+        String sharedKey = "proc-xfer-idem-" + UUID.randomUUID();
+        TransferRequest request = new TransferRequest(
+                sourceId, targetId, new BigDecimal("450.00"), "Concurrent idempotent transfer");
+
+        List<Callable<IdempotentTransactionService.IdempotentOutcome>> tasks = List.of(
+                () -> idempotentTransactionService.transfer(request, sharedKey),
+                () -> idempotentTransactionService.transfer(request, sharedKey)
+        );
+
+        List<TaskOutcome<IdempotentTransactionService.IdempotentOutcome>> outcomes = runConcurrently(tasks);
+        assertThat(outcomes).hasSize(2);
+        assertThat(outcomes).allMatch(TaskOutcome::isSuccess);
+
+        List<IdempotentTransactionService.IdempotentOutcome> values = outcomes.stream()
+                .map(TaskOutcome::value)
+                .toList();
+        Long txId = values.get(0).response().getId();
+        String txRef = values.get(0).response().getTransactionReference();
+
+        assertThat(values).allSatisfy(o -> {
+            assertThat(o.response().getId()).isEqualTo(txId);
+            assertThat(o.response().getTransactionReference()).isEqualTo(txRef);
+        });
+        assertThat(values.stream().filter(o -> !o.replayed()).count()).isEqualTo(1L);
+        assertThat(values.stream().filter(IdempotentTransactionService.IdempotentOutcome::replayed).count())
+                .isEqualTo(1L);
+
+        assertThat(accountRepository.findById(sourceId).orElseThrow().getBalance())
+                .isEqualByComparingTo("1550.00");
+        assertThat(accountRepository.findById(targetId).orElseThrow().getBalance())
+                .isEqualByComparingTo("1450.00");
+
+        List<BankTransaction> txs = bankTransactionRepository.findByAccountId(sourceId, Pageable.unpaged()).getContent();
+        assertThat(txs).hasSize(1);
+        assertThat(txs.get(0).getTransactionType()).isEqualTo("TRANSFER");
+
+        List<TransactionAudit> sourceAudits = transactionAuditRepository.findByAccountId(sourceId);
+        List<TransactionAudit> targetAudits = transactionAuditRepository.findByAccountId(targetId);
+        assertThat(sourceAudits).hasSize(1);
+        assertThat(sourceAudits.get(0).getActionType()).isEqualTo("DEBIT");
+        assertThat(targetAudits).hasSize(1);
+        assertThat(targetAudits.get(0).getActionType()).isEqualTo("CREDIT");
+
+        Integer failedCount = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM failed_transaction WHERE source_account_id = ? OR target_account_id = ?",
+                Integer.class, sourceId, targetId);
+        assertThat(failedCount).isZero();
+    }
+
+    @Test
+    @DisplayName("11. Real Spring MVC GET /api/transactions/not-a-number returns HTTP 400 ErrorResponse safely")
+    void testRealSpringMvcTypeMismatchReturns400Safely() throws Exception {
+        mockMvc.perform(get("/api/transactions/not-a-number"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.timestamp").exists())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.error").value("Bad Request"))
+                .andExpect(jsonPath("$.message").value("Invalid request parameter or path variable"))
+                .andExpect(jsonPath("$.message").value(not(containsString("NumberFormatException"))))
+                .andExpect(jsonPath("$.message").value(not(containsString("jdbc:"))))
+                .andExpect(jsonPath("$.message").value(not(containsString("SELECT"))));
     }
 
     private int performDepositStatus(String idempotencyKey, String payload) throws Exception {

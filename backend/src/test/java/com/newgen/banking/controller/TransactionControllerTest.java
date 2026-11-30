@@ -12,6 +12,7 @@ import com.newgen.banking.model.TransactionAudit;
 import com.newgen.banking.repository.BankTransactionRepository;
 import com.newgen.banking.repository.TransactionAuditRepository;
 import com.newgen.banking.service.ConcurrentTransactionProcessor;
+import com.newgen.banking.service.FailedTransactionService;
 import com.newgen.banking.service.IdempotentTransactionService;
 import com.newgen.banking.service.TransactionService;
 import org.junit.jupiter.api.AfterEach;
@@ -67,8 +68,15 @@ class TransactionControllerTest {
         frozenAccount = accountRepo.save(new Account(owner, "ACCT-FRZ-9999", "CHECKING", new BigDecimal("500.00"), "USD", "FROZEN"));
 
         ConcurrentTransactionProcessor processor = new ConcurrentTransactionProcessor(testExecutor);
+        FailedTransactionService noOpFailedTxService = new FailedTransactionService(null, accountRepo) {
+            @Override
+            public void recordFailure(String transactionType, Long sourceAccountId, Long targetAccountId,
+                                      BigDecimal amount, Throwable failure) {
+                // No-op in standalone controller unit tests
+            }
+        };
         TransactionController controller = new TransactionController(
-                transactionService, new IdempotentTransactionService(transactionService, processor));
+                transactionService, new IdempotentTransactionService(transactionService, processor, noOpFailedTxService));
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
