@@ -11,7 +11,10 @@ import com.newgen.banking.model.Customer;
 import com.newgen.banking.model.TransactionAudit;
 import com.newgen.banking.repository.BankTransactionRepository;
 import com.newgen.banking.repository.TransactionAuditRepository;
+import com.newgen.banking.service.ConcurrentTransactionProcessor;
+import com.newgen.banking.service.IdempotentTransactionService;
 import com.newgen.banking.service.TransactionService;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -27,6 +30,8 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import java.math.BigDecimal;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -42,6 +47,7 @@ class TransactionControllerTest {
     private InMemoryBankTransactionRepository txRepo;
     private InMemoryTransactionAuditRepository auditRepo;
     private TransactionService transactionService;
+    private ExecutorService testExecutor;
     private Account activeAccount;
     private Account targetActiveAccount;
     private Account frozenAccount;
@@ -52,6 +58,7 @@ class TransactionControllerTest {
         txRepo = new InMemoryBankTransactionRepository();
         auditRepo = new InMemoryTransactionAuditRepository();
         transactionService = new TransactionService(accountRepo, txRepo, auditRepo);
+        testExecutor = Executors.newFixedThreadPool(2);
 
         Customer owner = new Customer("Alex", "Morgan", "alex.morgan@example.com", "+1-555-0101", "ACTIVE");
         owner.setId(1L);
@@ -59,10 +66,19 @@ class TransactionControllerTest {
         targetActiveAccount = accountRepo.save(new Account(owner, "ACCT-SAV-3410", "SAVINGS", new BigDecimal("500.00"), "USD", "ACTIVE"));
         frozenAccount = accountRepo.save(new Account(owner, "ACCT-FRZ-9999", "CHECKING", new BigDecimal("500.00"), "USD", "FROZEN"));
 
-        TransactionController controller = new TransactionController(transactionService);
+        ConcurrentTransactionProcessor processor = new ConcurrentTransactionProcessor(testExecutor);
+        TransactionController controller = new TransactionController(
+                transactionService, new IdempotentTransactionService(transactionService, processor));
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
+    }
+
+    @AfterEach
+    void tearDown() {
+        if (testExecutor != null) {
+            testExecutor.shutdownNow();
+        }
     }
 
     @Test
@@ -563,6 +579,65 @@ class TransactionControllerTest {
                 .isInstanceOf(InvalidRequestException.class);
     }
 
+    @Test
+    @DisplayName("20. Idempotency-Key header replays identical request (200), rejects mismatch (409), and rejects invalid keys (400)")
+    void testIdempotencyHeaderControllerBehavior() throws Exception {
+        String payload = """
+                {
+                  "accountId": %d,
+                  "amount": 100.00,
+                  "description": "Idempotent deposit"
+                }
+                """.formatted(activeAccount.getId());
+
+        // Blank and oversized keys return 400
+        mockMvc.perform(post("/api/transactions/deposit")
+                        .header("Idempotency-Key", "   ")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/transactions/deposit")
+                        .header("Idempotency-Key", "k".repeat(129))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isBadRequest());
+
+        // First request creates transaction (201)
+        mockMvc.perform(post("/api/transactions/deposit")
+                        .header("Idempotency-Key", "ctrl-idem-001")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.transactionType").value("DEPOSIT"));
+
+        // Identical retry replays (200) without changing balance
+        mockMvc.perform(post("/api/transactions/deposit")
+                        .header("Idempotency-Key", "ctrl-idem-001")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.transactionType").value("DEPOSIT"));
+
+        assertThat(accountRepo.findById(activeAccount.getId()).orElseThrow().getBalance())
+                .isEqualByComparingTo("1100.00");
+
+        // Same key with different payload returns 409 Conflict
+        String differentPayload = """
+                {
+                  "accountId": %d,
+                  "amount": 200.00,
+                  "description": "Idempotent deposit"
+                }
+                """.formatted(activeAccount.getId());
+
+        mockMvc.perform(post("/api/transactions/deposit")
+                        .header("Idempotency-Key", "ctrl-idem-001")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(differentPayload))
+                .andExpect(status().isConflict());
+    }
+
     static class InMemoryBankTransactionRepository implements BankTransactionRepository {
         private final Map<Long, BankTransaction> store = new ConcurrentHashMap<>();
         private long idSequence = 0L;
@@ -571,6 +646,13 @@ class TransactionControllerTest {
         public Optional<BankTransaction> findByTransactionReference(String transactionReference) {
             return store.values().stream()
                     .filter(t -> transactionReference.equals(t.getTransactionReference()))
+                    .findFirst();
+        }
+
+        @Override
+        public Optional<BankTransaction> findByIdempotencyKey(String idempotencyKey) {
+            return store.values().stream()
+                    .filter(t -> idempotencyKey != null && idempotencyKey.equals(t.getIdempotencyKey()))
                     .findFirst();
         }
 

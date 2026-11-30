@@ -7,14 +7,17 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Integration tests for BankTransactionRepository using the existing PostgreSQL database.
@@ -85,5 +88,66 @@ class BankTransactionRepositoryTest {
         List<BankTransaction> transfers = bankTransactionRepository.findByTransactionType("TRANSFER");
         assertThat(transfers).isNotEmpty();
         assertThat(transfers).allMatch(t -> "TRANSFER".equals(t.getTransactionType()));
+    }
+
+    @Test
+    @DisplayName("4. Save and retrieve by idempotencyKey, verify missing key and multiple NULL keys")
+    void testFindByIdempotencyKeyAndNullCompatibility() {
+        Account targetAccount = accountRepository.findById(1L)
+                .orElseThrow(() -> new IllegalStateException("Seed account id=1 must exist"));
+
+        String key = "idem-" + UUID.randomUUID();
+        BankTransaction withKey = new BankTransaction();
+        withKey.setTransactionReference("TXN-IDEM-" + UUID.randomUUID());
+        withKey.setTargetAccount(targetAccount);
+        withKey.setTransactionType("DEPOSIT");
+        withKey.setAmount(new BigDecimal("100.00"));
+        withKey.setCurrency("USD");
+        withKey.setStatus("SUCCESS");
+        withKey.setDescription("Idempotency key lookup test");
+        withKey.setCreatedAt(OffsetDateTime.now());
+        withKey.setIdempotencyKey(key);
+        bankTransactionRepository.saveAndFlush(withKey);
+
+        Optional<BankTransaction> found = bankTransactionRepository.findByIdempotencyKey(key);
+        assertThat(found).isPresent();
+        assertThat(found.get().getIdempotencyKey()).isEqualTo(key);
+
+        assertThat(bankTransactionRepository.findByIdempotencyKey("missing-key-" + UUID.randomUUID())).isEmpty();
+
+        BankTransaction nullKey1 = new BankTransaction(
+                "TXN-NULL1-" + UUID.randomUUID(), null, targetAccount, "DEPOSIT",
+                new BigDecimal("10.00"), "USD", "SUCCESS", "Null key 1");
+        BankTransaction nullKey2 = new BankTransaction(
+                "TXN-NULL2-" + UUID.randomUUID(), null, targetAccount, "DEPOSIT",
+                new BigDecimal("20.00"), "USD", "SUCCESS", "Null key 2");
+        bankTransactionRepository.saveAndFlush(nullKey1);
+        bankTransactionRepository.saveAndFlush(nullKey2);
+
+        assertThat(nullKey1.getId()).isNotNull();
+        assertThat(nullKey2.getId()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("5. Duplicate non-null idempotencyKey violates uq_transaction_idempotency_key")
+    void testDuplicateIdempotencyKeyThrowsDataIntegrityViolation() {
+        Account targetAccount = accountRepository.findById(1L)
+                .orElseThrow(() -> new IllegalStateException("Seed account id=1 must exist"));
+
+        String duplicateKey = "idem-dup-" + UUID.randomUUID();
+
+        BankTransaction first = new BankTransaction(
+                "TXN-DUP1-" + UUID.randomUUID(), null, targetAccount, "DEPOSIT",
+                new BigDecimal("50.00"), "USD", "SUCCESS", "First");
+        first.setIdempotencyKey(duplicateKey);
+        bankTransactionRepository.saveAndFlush(first);
+
+        BankTransaction second = new BankTransaction(
+                "TXN-DUP2-" + UUID.randomUUID(), null, targetAccount, "DEPOSIT",
+                new BigDecimal("50.00"), "USD", "SUCCESS", "Second");
+        second.setIdempotencyKey(duplicateKey);
+
+        assertThatThrownBy(() -> bankTransactionRepository.saveAndFlush(second))
+                .isInstanceOf(DataIntegrityViolationException.class);
     }
 }

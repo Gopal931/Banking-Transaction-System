@@ -28,6 +28,9 @@ public class BankTransaction {
     @Column(name = "transaction_reference", nullable = false, unique = true, length = 64)
     private String transactionReference;
 
+    @Column(name = "idempotency_key", length = 128)
+    private String idempotencyKey;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "source_account_id")
     private Account sourceAccount;
@@ -100,6 +103,14 @@ public class BankTransaction {
 
     public void setTransactionReference(String transactionReference) {
         this.transactionReference = transactionReference;
+    }
+
+    public String getIdempotencyKey() {
+        return idempotencyKey;
+    }
+
+    public void setIdempotencyKey(String idempotencyKey) {
+        this.idempotencyKey = idempotencyKey;
     }
 
     public Account getSourceAccount() {

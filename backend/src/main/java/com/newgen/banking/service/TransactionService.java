@@ -24,10 +24,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.security.SecureRandom;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Optional;
+import java.util.UUID;
 
 
  //Service handling atomic banking transactions.
@@ -35,9 +36,7 @@ import java.time.format.DateTimeFormatter;
 @Service
 public class TransactionService {
 
-    private static final int MAX_REF_ATTEMPTS = 5;
     private static final int MAX_PAGE_SIZE = 100;
-    private static final SecureRandom RANDOM = new SecureRandom();
     private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.BASIC_ISO_DATE;
 
     private final AccountRepository accountRepository;
@@ -55,6 +54,15 @@ public class TransactionService {
     
     @Transactional
     public TransactionResponse deposit(DepositRequest request) {
+        return executeDeposit(request, null);
+    }
+
+    @Transactional
+    public TransactionResponse deposit(DepositRequest request, String idempotencyKey) {
+        return executeDeposit(request, idempotencyKey);
+    }
+
+    private TransactionResponse executeDeposit(DepositRequest request, String idempotencyKey) {
         BigDecimal amount = validatePositiveAmount(request.getAmount(), "Deposit");
         Account account = lockAndValidateActiveAccount(request.getAccountId());
 
@@ -67,15 +75,24 @@ public class TransactionService {
         accountRepository.save(account);
 
         String description = resolveDescription(request.getDescription(), "Account Deposit");
-        BankTransaction savedTx = saveTransaction(null, account, "DEPOSIT", amount, account.getCurrency(), description, now);
+        BankTransaction savedTx = saveTransaction(
+                null, account, "DEPOSIT", amount, account.getCurrency(), description, now, idempotencyKey);
         saveAudit(savedTx, account, "CREDIT", amount, previousBalance, newBalance, now);
 
         return TransactionResponse.fromEntity(savedTx, newBalance);
     }
 
-  
     @Transactional
     public TransactionResponse withdraw(WithdrawRequest request) {
+        return executeWithdraw(request, null);
+    }
+
+    @Transactional
+    public TransactionResponse withdraw(WithdrawRequest request, String idempotencyKey) {
+        return executeWithdraw(request, idempotencyKey);
+    }
+
+    private TransactionResponse executeWithdraw(WithdrawRequest request, String idempotencyKey) {
         BigDecimal amount = validatePositiveAmount(request.getAmount(), "Withdrawal");
         Account account = lockAndValidateActiveAccount(request.getAccountId());
 
@@ -94,7 +111,8 @@ public class TransactionService {
         accountRepository.save(account);
 
         String description = resolveDescription(request.getDescription(), "Account Withdrawal");
-        BankTransaction savedTx = saveTransaction(account, null, "WITHDRAWAL", amount, account.getCurrency(), description, now);
+        BankTransaction savedTx = saveTransaction(
+                account, null, "WITHDRAWAL", amount, account.getCurrency(), description, now, idempotencyKey);
         saveAudit(savedTx, account, "DEBIT", amount, previousBalance, newBalance, now);
 
         return TransactionResponse.fromEntity(savedTx, newBalance);
@@ -107,6 +125,15 @@ public class TransactionService {
      */
     @Transactional
     public TransactionResponse transfer(TransferRequest request) {
+        return executeTransfer(request, null);
+    }
+
+    @Transactional
+    public TransactionResponse transfer(TransferRequest request, String idempotencyKey) {
+        return executeTransfer(request, idempotencyKey);
+    }
+
+    private TransactionResponse executeTransfer(TransferRequest request, String idempotencyKey) {
         if (request.getSourceAccountId() == null || request.getTargetAccountId() == null) {
             throw new InvalidRequestException("Source and target account IDs are required");
         }
@@ -155,12 +182,19 @@ public class TransactionService {
 
         String description = resolveDescription(request.getDescription(), "Account Transfer");
         BankTransaction savedTx = saveTransaction(
-                sourceAccount, targetAccount, "TRANSFER", amount, sourceAccount.getCurrency(), description, now);
+                sourceAccount, targetAccount, "TRANSFER", amount, sourceAccount.getCurrency(),
+                description, now, idempotencyKey);
 
         saveAudit(savedTx, sourceAccount, "DEBIT", amount, sourcePreviousBalance, sourceNewBalance, now);
         saveAudit(savedTx, targetAccount, "CREDIT", amount, targetPreviousBalance, targetNewBalance, now);
 
         return TransactionResponse.fromEntity(savedTx, sourceNewBalance);
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<TransactionResponse> findByIdempotencyKey(String idempotencyKey) {
+        return bankTransactionRepository.findByIdempotencyKey(idempotencyKey)
+                .map(TransactionResponse::fromEntity);
     }
 
      //Retrieves a transaction by its database ID.
@@ -233,9 +267,11 @@ public class TransactionService {
     }
 
     private BankTransaction saveTransaction(Account sourceAccount, Account targetAccount, String type,
-                                            BigDecimal amount, String currency, String description, OffsetDateTime now) {
+                                            BigDecimal amount, String currency, String description,
+                                            OffsetDateTime now, String idempotencyKey) {
         BankTransaction transaction = new BankTransaction();
         transaction.setTransactionReference(generateUniqueReference());
+        transaction.setIdempotencyKey(idempotencyKey);
         transaction.setSourceAccount(sourceAccount);
         transaction.setTargetAccount(targetAccount);
         transaction.setTransactionType(type);
@@ -261,14 +297,6 @@ public class TransactionService {
     }
 
     private String generateUniqueReference() {
-        String datePart = LocalDate.now().format(DATE_FORMAT);
-        for (int attempt = 0; attempt < MAX_REF_ATTEMPTS; attempt++) {
-            int randomPart = 100000 + RANDOM.nextInt(900000);
-            String candidate = "TXN-" + datePart + "-" + randomPart;
-            if (bankTransactionRepository.findByTransactionReference(candidate).isEmpty()) {
-                return candidate;
-            }
-        }
-        throw new ConflictException("Unable to generate a unique transaction reference");
+        return "TXN-" + LocalDate.now().format(DATE_FORMAT) + "-" + UUID.randomUUID();
     }
 }

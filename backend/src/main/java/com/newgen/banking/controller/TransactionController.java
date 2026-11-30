@@ -4,6 +4,7 @@ import com.newgen.banking.dto.DepositRequest;
 import com.newgen.banking.dto.TransactionResponse;
 import com.newgen.banking.dto.TransferRequest;
 import com.newgen.banking.dto.WithdrawRequest;
+import com.newgen.banking.service.IdempotentTransactionService;
 import com.newgen.banking.service.TransactionService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -12,38 +13,52 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-
- //REST Controller for banking transaction endpoints.
-
+// REST Controller for banking transaction endpoints.
 @RestController
 @RequestMapping("/api/transactions")
 public class TransactionController {
 
     private final TransactionService transactionService;
+    private final IdempotentTransactionService idempotentTransactionService;
 
-    public TransactionController(TransactionService transactionService) {
+    public TransactionController(TransactionService transactionService,
+                                 IdempotentTransactionService idempotentTransactionService) {
         this.transactionService = transactionService;
+        this.idempotentTransactionService = idempotentTransactionService;
     }
 
     @PostMapping("/deposit")
-    public ResponseEntity<TransactionResponse> deposit(@Valid @RequestBody DepositRequest request) {
-        TransactionResponse response = transactionService.deposit(request);
-        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    public ResponseEntity<TransactionResponse> deposit(
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @Valid @RequestBody DepositRequest request) {
+        IdempotentTransactionService.IdempotentOutcome outcome =
+                idempotentTransactionService.deposit(request, idempotencyKey);
+        HttpStatus status = outcome.replayed() ? HttpStatus.OK : HttpStatus.CREATED;
+        return ResponseEntity.status(status).body(outcome.response());
     }
 
     @PostMapping("/withdraw")
-    public ResponseEntity<TransactionResponse> withdraw(@Valid @RequestBody WithdrawRequest request) {
-        TransactionResponse response = transactionService.withdraw(request);
-        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    public ResponseEntity<TransactionResponse> withdraw(
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @Valid @RequestBody WithdrawRequest request) {
+        IdempotentTransactionService.IdempotentOutcome outcome =
+                idempotentTransactionService.withdraw(request, idempotencyKey);
+        HttpStatus status = outcome.replayed() ? HttpStatus.OK : HttpStatus.CREATED;
+        return ResponseEntity.status(status).body(outcome.response());
     }
 
     @PostMapping("/transfer")
-    public ResponseEntity<TransactionResponse> transfer(@Valid @RequestBody TransferRequest request) {
-        TransactionResponse response = transactionService.transfer(request);
-        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    public ResponseEntity<TransactionResponse> transfer(
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @Valid @RequestBody TransferRequest request) {
+        IdempotentTransactionService.IdempotentOutcome outcome =
+                idempotentTransactionService.transfer(request, idempotencyKey);
+        HttpStatus status = outcome.replayed() ? HttpStatus.OK : HttpStatus.CREATED;
+        return ResponseEntity.status(status).body(outcome.response());
     }
 
     @GetMapping("/{id}")

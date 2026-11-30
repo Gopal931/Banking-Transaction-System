@@ -40,6 +40,10 @@ class TransactionEntitiesTest {
         assertThat(tx.getStatus()).isEqualTo("SUCCESS");
         assertThat(tx.getDescription()).isEqualTo("Test transfer");
         assertThat(tx.getCreatedAt()).isNotNull();
+        assertThat(tx.getIdempotencyKey()).isNull();
+
+        tx.setIdempotencyKey("idem-key-001");
+        assertThat(tx.getIdempotencyKey()).isEqualTo("idem-key-001");
         assertThat(tx.toString()).contains("TXN-TEST-001", "TRANSFER", "SUCCESS");
     }
 

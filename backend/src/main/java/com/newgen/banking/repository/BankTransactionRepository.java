@@ -16,6 +16,8 @@ public interface BankTransactionRepository extends JpaRepository<BankTransaction
 
     Optional<BankTransaction> findByTransactionReference(String transactionReference);
 
+    Optional<BankTransaction> findByIdempotencyKey(String idempotencyKey);
+
     List<BankTransaction> findByStatus(String status);
 
     List<BankTransaction> findByTransactionType(String transactionType);
