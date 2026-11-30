@@ -15,6 +15,8 @@ import com.newgen.banking.model.TransactionAudit;
 import com.newgen.banking.repository.AccountRepository;
 import com.newgen.banking.repository.BankTransactionRepository;
 import com.newgen.banking.repository.TransactionAuditRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -36,6 +38,7 @@ import java.util.UUID;
 @Service
 public class TransactionService {
 
+    private static final Logger log = LoggerFactory.getLogger(TransactionService.class);
     private static final int MAX_PAGE_SIZE = 100;
     private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.BASIC_ISO_DATE;
 
@@ -280,7 +283,9 @@ public class TransactionService {
         transaction.setStatus("SUCCESS");
         transaction.setDescription(description);
         transaction.setCreatedAt(now);
-        return bankTransactionRepository.save(transaction);
+        BankTransaction saved = bankTransactionRepository.save(transaction);
+        log.debug("Persisted {} transaction txRef={}", type, saved.getTransactionReference());
+        return saved;
     }
 
     private void saveAudit(BankTransaction transaction, Account account, String actionType,

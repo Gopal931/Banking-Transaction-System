@@ -23,10 +23,9 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.RejectedExecutionException;
 
-/**
- * Records eligible failed transaction attempts in an independent REQUIRES_NEW transaction
- * so failure records survive the rollback of the primary banking transaction.
- */
+ //Records eligible failed transaction attempts in an independent REQUIRES_NEW transaction
+ // so failure records survive the rollback of the primary banking transaction.
+
 @Service
 public class FailedTransactionService {
 
@@ -81,6 +80,8 @@ public class FailedTransactionService {
             failed.setFailedAt(OffsetDateTime.now());
 
             failedTransactionRepository.save(failed);
+            log.debug("Recorded failed_transaction failureRef={} operation={} errorCategory={}",
+                    failed.getTransactionReference(), transactionType, sanitizedError.code());
         } catch (RuntimeException ex) {
             log.warn("Unable to persist failed_transaction record for type={}", transactionType);
         }
@@ -93,23 +94,40 @@ public class FailedTransactionService {
         return accountRepository.findById(accountId).orElse(null);
     }
 
-    private SanitizedError sanitizeError(Throwable failure) {
+    static String classifyErrorCategory(Throwable failure) {
         if (failure instanceof InsufficientFundsException) {
-            return new SanitizedError("INSUFFICIENT_FUNDS", "Insufficient funds for transaction");
+            return "INSUFFICIENT_FUNDS";
         }
         if (failure instanceof ConflictException) {
-            return new SanitizedError("ACCOUNT_CONFLICT", "Account is not active");
+            return "ACCOUNT_CONFLICT";
         }
         if (failure instanceof ResourceNotFoundException) {
-            return new SanitizedError("ACCOUNT_NOT_FOUND", "Account not found");
+            return "ACCOUNT_NOT_FOUND";
         }
         if (failure instanceof InvalidRequestException) {
-            return new SanitizedError("INVALID_REQUEST", "Invalid transaction request");
+            return "VALIDATION";
         }
         if (failure instanceof RejectedExecutionException) {
-            return new SanitizedError("EXECUTOR_SATURATED", "Transaction rejected due to service capacity");
+            return "EXECUTOR_SATURATED";
         }
-        return new SanitizedError("INTERNAL_ERROR", "Transaction failed due to an unexpected internal error");
+        return "INTERNAL_ERROR";
+    }
+
+    private SanitizedError sanitizeError(Throwable failure) {
+        return switch (classifyErrorCategory(failure)) {
+            case "INSUFFICIENT_FUNDS" ->
+                    new SanitizedError("INSUFFICIENT_FUNDS", "Insufficient funds for transaction");
+            case "ACCOUNT_CONFLICT" ->
+                    new SanitizedError("ACCOUNT_CONFLICT", "Account is not active");
+            case "ACCOUNT_NOT_FOUND" ->
+                    new SanitizedError("ACCOUNT_NOT_FOUND", "Account not found");
+            case "VALIDATION" ->
+                    new SanitizedError("INVALID_REQUEST", "Invalid transaction request");
+            case "EXECUTOR_SATURATED" ->
+                    new SanitizedError("EXECUTOR_SATURATED", "Transaction rejected due to service capacity");
+            default ->
+                    new SanitizedError("INTERNAL_ERROR", "Transaction failed due to an unexpected internal error");
+        };
     }
 
     private String generateFailureReference() {

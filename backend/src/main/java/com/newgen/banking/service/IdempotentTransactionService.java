@@ -9,12 +9,15 @@ import com.newgen.banking.exception.InvalidRequestException;
 import com.newgen.banking.exception.TransactionTimeoutException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 /**
@@ -81,42 +84,137 @@ public class IdempotentTransactionService {
     private IdempotentOutcome executeIdempotent(
             String rawKey, ExpectedPayload expected, Supplier<TransactionResponse> operation) {
 
-        if (rawKey == null) {
+        long startNanos = System.nanoTime();
+        Map<String, String> previousContext = MDC.getCopyOfContextMap();
+        populateTransactionMdc(expected);
+
+        try {
+            if (rawKey == null) {
+                try {
+                    TransactionResponse created = concurrentTransactionProcessor.execute(operation);
+                    logSuccess(expected, created, elapsedMillis(startNanos));
+                    return new IdempotentOutcome(created, false);
+                } catch (TransactionTimeoutException ex) {
+                    logTimeout(expected, elapsedMillis(startNanos));
+                    throw ex;
+                } catch (RuntimeException ex) {
+                    recordFailureSafely(expected, ex);
+                    logFailure(expected, ex, elapsedMillis(startNanos));
+                    throw ex;
+                }
+            }
+
+            final String key;
             try {
-                return new IdempotentOutcome(concurrentTransactionProcessor.execute(operation), false);
+                key = validateAndNormalizeKey(rawKey);
+            } catch (InvalidRequestException ex) {
+                logFailure(expected, ex, elapsedMillis(startNanos));
+                throw ex;
+            }
+
+            Optional<TransactionResponse> existing = transactionService.findByIdempotencyKey(key);
+            if (existing.isPresent()) {
+                return resolveReplay(existing.get(), expected, elapsedMillis(startNanos));
+            }
+
+            try {
+                TransactionResponse created = concurrentTransactionProcessor.execute(operation);
+                logSuccess(expected, created, elapsedMillis(startNanos));
+                return new IdempotentOutcome(created, false);
+            } catch (DataIntegrityViolationException ex) {
+                Optional<TransactionResponse> raced = transactionService.findByIdempotencyKey(key);
+                if (raced.isPresent()) {
+                    return resolveReplay(raced.get(), expected, elapsedMillis(startNanos));
+                }
+                recordFailureSafely(expected, ex);
+                logFailure(expected, ex, elapsedMillis(startNanos));
+                throw ex;
             } catch (TransactionTimeoutException ex) {
+                logTimeout(expected, elapsedMillis(startNanos));
                 throw ex;
             } catch (RuntimeException ex) {
                 recordFailureSafely(expected, ex);
+                logFailure(expected, ex, elapsedMillis(startNanos));
                 throw ex;
             }
+        } finally {
+            restoreMdc(previousContext);
         }
+    }
 
-        String key = validateAndNormalizeKey(rawKey);
-
-        Optional<TransactionResponse> existing = transactionService.findByIdempotencyKey(key);
-        if (existing.isPresent()) {
-            return resolveReplay(existing.get(), expected);
+    private IdempotentOutcome resolveReplay(
+            TransactionResponse existing, ExpectedPayload expected, long durationMs) {
+        MDC.put("txRef", existing.getTransactionReference());
+        MDC.put("durationMs", String.valueOf(durationMs));
+        if (!matchesPayload(existing, expected)) {
+            MDC.put("result", "CONFLICT");
+            MDC.put("errorCategory", "ACCOUNT_CONFLICT");
+            log.warn("Idempotency conflict operation={} existingTxRef={} result=CONFLICT errorCategory=ACCOUNT_CONFLICT durationMs={}",
+                    expected.transactionType(), existing.getTransactionReference(), durationMs);
+            throw new ConflictException("Idempotency-Key has already been used with a different transaction payload");
         }
+        MDC.put("result", "REPLAYED");
+        log.info("Idempotent transaction replayed operation={} txRef={} result=REPLAYED durationMs={}",
+                existing.getTransactionType(), existing.getTransactionReference(), durationMs);
+        return new IdempotentOutcome(existing, true);
+    }
 
-        try {
-            TransactionResponse created = concurrentTransactionProcessor.execute(operation);
-            log.info("Processed idempotent {} transaction reference={}",
-                    expected.transactionType(), created.getTransactionReference());
-            return new IdempotentOutcome(created, false);
-        } catch (DataIntegrityViolationException ex) {
-            Optional<TransactionResponse> raced = transactionService.findByIdempotencyKey(key);
-            if (raced.isPresent()) {
-                return resolveReplay(raced.get(), expected);
+    private void logSuccess(ExpectedPayload expected, TransactionResponse created, long durationMs) {
+        MDC.put("txRef", created.getTransactionReference());
+        MDC.put("result", "SUCCESS");
+        MDC.put("durationMs", String.valueOf(durationMs));
+        log.info("Transaction completed operation={} txRef={} result=SUCCESS durationMs={}",
+                expected.transactionType(), created.getTransactionReference(), durationMs);
+    }
+
+    private void logTimeout(ExpectedPayload expected, long durationMs) {
+        MDC.put("result", "TIMEOUT_UNCERTAIN");
+        MDC.put("errorCategory", "TIMEOUT");
+        MDC.put("durationMs", String.valueOf(durationMs));
+        log.warn("Transaction execution timed out operation={} result=TIMEOUT_UNCERTAIN errorCategory=TIMEOUT durationMs={}",
+                expected.transactionType(), durationMs);
+    }
+
+    private void logFailure(ExpectedPayload expected, Throwable failure, long durationMs) {
+        String errorCategory = FailedTransactionService.classifyErrorCategory(failure);
+        MDC.put("result", "FAILED");
+        MDC.put("errorCategory", errorCategory);
+        MDC.put("durationMs", String.valueOf(durationMs));
+        if ("INTERNAL_ERROR".equals(errorCategory)) {
+            log.error("Transaction failed operation={} result=FAILED errorCategory={} durationMs={}",
+                    expected.transactionType(), errorCategory, durationMs);
+        } else {
+            log.warn("Transaction failed operation={} result=FAILED errorCategory={} durationMs={}",
+                    expected.transactionType(), errorCategory, durationMs);
+        }
+    }
+
+    private void populateTransactionMdc(ExpectedPayload expected) {
+        MDC.put("operation", expected.transactionType());
+        if ("DEPOSIT".equals(expected.transactionType()) && expected.targetAccountId() != null) {
+            MDC.put("accountId", String.valueOf(expected.targetAccountId()));
+        } else if ("WITHDRAWAL".equals(expected.transactionType()) && expected.sourceAccountId() != null) {
+            MDC.put("accountId", String.valueOf(expected.sourceAccountId()));
+        } else {
+            if (expected.sourceAccountId() != null) {
+                MDC.put("sourceAccountId", String.valueOf(expected.sourceAccountId()));
             }
-            recordFailureSafely(expected, ex);
-            throw ex;
-        } catch (TransactionTimeoutException ex) {
-            throw ex;
-        } catch (RuntimeException ex) {
-            recordFailureSafely(expected, ex);
-            throw ex;
+            if (expected.targetAccountId() != null) {
+                MDC.put("targetAccountId", String.valueOf(expected.targetAccountId()));
+            }
         }
+    }
+
+    private void restoreMdc(Map<String, String> previousContext) {
+        if (previousContext != null) {
+            MDC.setContextMap(previousContext);
+        } else {
+            MDC.clear();
+        }
+    }
+
+    private long elapsedMillis(long startNanos) {
+        return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
     }
 
     private void recordFailureSafely(ExpectedPayload expected, Throwable failure) {
@@ -130,17 +228,6 @@ public class IdempotentTransactionService {
         } catch (RuntimeException ex) {
             log.warn("Failed to record failed_transaction entry for {}", expected.transactionType());
         }
-    }
-
-    private IdempotentOutcome resolveReplay(TransactionResponse existing, ExpectedPayload expected) {
-        if (!matchesPayload(existing, expected)) {
-            log.warn("Idempotency conflict on {} against existing reference={}",
-                    expected.transactionType(), existing.getTransactionReference());
-            throw new ConflictException("Idempotency-Key has already been used with a different transaction payload");
-        }
-        log.info("Replaying idempotent {} transaction reference={}",
-                existing.getTransactionType(), existing.getTransactionReference());
-        return new IdempotentOutcome(existing, true);
     }
 
     private boolean matchesPayload(TransactionResponse existing, ExpectedPayload expected) {

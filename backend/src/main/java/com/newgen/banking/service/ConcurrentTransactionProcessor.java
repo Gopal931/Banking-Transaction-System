@@ -3,10 +3,12 @@ package com.newgen.banking.service;
 import com.newgen.banking.exception.TransactionTimeoutException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -56,9 +58,26 @@ public class ConcurrentTransactionProcessor {
     public <T> T execute(Supplier<T> operation) {
         Objects.requireNonNull(operation, "operation must not be null");
 
+        final Map<String, String> callerContext = MDC.getCopyOfContextMap();
         final Future<T> future;
         try {
-            future = transactionExecutor.submit(operation::get);
+            future = transactionExecutor.submit(() -> {
+                Map<String, String> previousWorkerContext = MDC.getCopyOfContextMap();
+                try {
+                    if (callerContext != null) {
+                        MDC.setContextMap(callerContext);
+                    } else {
+                        MDC.clear();
+                    }
+                    return operation.get();
+                } finally {
+                    if (previousWorkerContext != null) {
+                        MDC.setContextMap(previousWorkerContext);
+                    } else {
+                        MDC.clear();
+                    }
+                }
+            });
         } catch (RejectedExecutionException ex) {
             log.warn("Transaction task rejected by bounded transactionExecutor");
             throw ex;
