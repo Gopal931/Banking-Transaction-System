@@ -727,6 +727,31 @@ class TransactionControllerTest {
         @Override public <S extends BankTransaction, R> R findBy(Example<S> example, Function<FluentQuery.FetchableFluentQuery<S>, R> queryFunction) { return null; }
         @Override public List<BankTransaction> findAll(Sort sort) { return findAll(); }
         @Override public Page<BankTransaction> findAll(Pageable pageable) { return Page.empty(); }
+
+        @Override
+        public Page<BankTransaction> findByAccountIdWithFilters(
+                Long accountId,
+                String transactionType,
+                java.time.OffsetDateTime startDateTime,
+                java.time.OffsetDateTime endDateTime,
+                Pageable pageable) {
+            List<BankTransaction> filtered = store.values().stream()
+                    .filter(t -> (t.getSourceAccount() != null && accountId.equals(t.getSourceAccount().getId()))
+                            || (t.getTargetAccount() != null && accountId.equals(t.getTargetAccount().getId())))
+                    .filter(t -> transactionType == null || transactionType.equals(t.getTransactionType()))
+                    .filter(t -> t.getCreatedAt() != null
+                            && !t.getCreatedAt().isBefore(startDateTime)
+                            && t.getCreatedAt().isBefore(endDateTime))
+                    .sorted(Comparator.comparing(BankTransaction::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder()))
+                            .thenComparing(BankTransaction::getId, Comparator.nullsLast(Comparator.reverseOrder())))
+                    .toList();
+            int start = (int) pageable.getOffset();
+            if (start >= filtered.size()) {
+                return new org.springframework.data.domain.PageImpl<>(Collections.emptyList(), pageable, filtered.size());
+            }
+            int end = Math.min(start + pageable.getPageSize(), filtered.size());
+            return new org.springframework.data.domain.PageImpl<>(filtered.subList(start, end), pageable, filtered.size());
+        }
     }
 
     static class InMemoryTransactionAuditRepository implements TransactionAuditRepository {

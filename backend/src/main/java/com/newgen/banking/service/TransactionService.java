@@ -28,8 +28,10 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 
@@ -40,6 +42,9 @@ public class TransactionService {
 
     private static final Logger log = LoggerFactory.getLogger(TransactionService.class);
     private static final int MAX_PAGE_SIZE = 100;
+    private static final Set<String> SUPPORTED_TYPES = Set.of("DEPOSIT", "WITHDRAWAL", "TRANSFER");
+    private static final OffsetDateTime FILTER_MIN_TIME = OffsetDateTime.of(1970, 1, 1, 0, 0, 0, 0, ZoneOffset.UTC);
+    private static final OffsetDateTime FILTER_MAX_TIME = OffsetDateTime.of(9999, 12, 31, 23, 59, 59, 0, ZoneOffset.UTC);
     private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.BASIC_ISO_DATE;
 
     private final AccountRepository accountRepository;
@@ -225,21 +230,55 @@ public class TransactionService {
     
     @Transactional(readOnly = true)
     public PagedResponse<TransactionResponse> getAccountTransactions(Long accountId, int page, int size) {
+        return getAccountTransactions(accountId, null, null, null, page, size);
+    }
+
+    @Transactional(readOnly = true)
+    public PagedResponse<TransactionResponse> getAccountTransactions(
+            Long accountId,
+            String transactionType,
+            LocalDate startDate,
+            LocalDate endDate,
+            int page,
+            int size) {
         if (page < 0) {
             throw new InvalidRequestException("Page number must be zero or positive");
         }
         if (size < 1 || size > MAX_PAGE_SIZE) {
             throw new InvalidRequestException("Page size must be between 1 and " + MAX_PAGE_SIZE);
         }
+
+        String normalizedType = (transactionType != null && !transactionType.isBlank())
+                ? transactionType.trim().toUpperCase()
+                : null;
+        if (normalizedType != null && !SUPPORTED_TYPES.contains(normalizedType)) {
+            throw new InvalidRequestException(
+                    "Unsupported transaction type '" + transactionType +
+                            "'. Supported types: DEPOSIT, WITHDRAWAL, TRANSFER");
+        }
+
+        if (startDate != null && endDate != null && startDate.isAfter(endDate)) {
+            throw new InvalidRequestException("startDate must not be after endDate");
+        }
+
         if (!accountRepository.existsById(accountId)) {
             throw new ResourceNotFoundException("Account not found with id: " + accountId);
         }
 
+        OffsetDateTime startDateTime = startDate != null
+                ? startDate.atStartOfDay().atOffset(ZoneOffset.UTC)
+                : FILTER_MIN_TIME;
+        OffsetDateTime endDateTime = endDate != null
+                ? endDate.plusDays(1).atStartOfDay().atOffset(ZoneOffset.UTC)
+                : FILTER_MAX_TIME;
+
         Pageable pageable = PageRequest.of(
                 page, size, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
-        Page<TransactionResponse> transactions = bankTransactionRepository
-                .findByAccountId(accountId, pageable)
-                .map(TransactionResponse::fromEntity);
+        Page<TransactionResponse> transactions = (normalizedType == null && startDate == null && endDate == null)
+                ? bankTransactionRepository.findByAccountId(accountId, pageable).map(TransactionResponse::fromEntity)
+                : bankTransactionRepository.findByAccountIdWithFilters(
+                        accountId, normalizedType, startDateTime, endDateTime, pageable)
+                        .map(TransactionResponse::fromEntity);
 
         return PagedResponse.fromPage(transactions);
     }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import {
   Box,
   Card,
@@ -19,11 +19,38 @@ import {
   InputLabel,
   Select,
   MenuItem,
+  TextField,
+  IconButton,
+  Tooltip,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  Divider,
 } from '@mui/material';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
-import { getMyAccounts, getAccountTransactions } from '../../services/api';
+import VisibilityIcon from '@mui/icons-material/Visibility';
+import RefreshIcon from '@mui/icons-material/Refresh';
+import {
+  getMyAccounts,
+  getAccountTransactions,
+  getTransactionById,
+} from '../../services/api';
+
+const TRANSACTION_TYPES = [
+  { value: '', label: 'All Types' },
+  { value: 'DEPOSIT', label: 'Deposit' },
+  { value: 'WITHDRAWAL', label: 'Withdrawal' },
+  { value: 'TRANSFER', label: 'Transfer' },
+];
+
+function maskAccountNumber(accountNumber) {
+  if (!accountNumber) return '••••';
+  const str = String(accountNumber);
+  return str.length <= 4 ? str : `•••• ${str.slice(-4)}`;
+}
 
 function formatMoney(amount, currency = 'USD') {
   const numeric = Number(amount ?? 0);
@@ -41,10 +68,38 @@ function formatDateTime(value) {
   return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
 }
 
+function getDirectionLabel(txn, selectedAccountId) {
+  const numericId = Number(selectedAccountId);
+  if (txn.transactionType === 'DEPOSIT') return { sign: '+', color: 'success.main', label: 'Credit' };
+  if (txn.transactionType === 'WITHDRAWAL') return { sign: '-', color: 'error.main', label: 'Debit' };
+  if (txn.transactionType === 'TRANSFER') {
+    if (txn.targetAccountId === numericId && txn.sourceAccountId !== numericId) {
+      return { sign: '+', color: 'success.main', label: 'Incoming' };
+    }
+    return { sign: '-', color: 'error.main', label: 'Outgoing' };
+  }
+  return { sign: '', color: 'text.primary', label: txn.transactionType };
+}
+
 export default function CustomerTransactionsPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlAccountId = searchParams.get('accountId') || '';
+
   const [accounts, setAccounts] = useState([]);
-  const [selectedAccountId, setSelectedAccountId] = useState('');
+  const [selectedAccountId, setSelectedAccountId] = useState(urlAccountId);
+
+  const [typeFilterInput, setTypeFilterInput] = useState('');
+  const [startDateInput, setStartDateInput] = useState('');
+  const [endDateInput, setEndDateInput] = useState('');
+
+  const [appliedFilters, setAppliedFilters] = useState({
+    transactionType: '',
+    startDate: '',
+    endDate: '',
+  });
+  const [filterError, setFilterError] = useState('');
+
   const [transactions, setTransactions] = useState([]);
   const [totalElements, setTotalElements] = useState(0);
   const [page, setPage] = useState(0);
@@ -52,6 +107,35 @@ export default function CustomerTransactionsPage() {
   const [loadingAccounts, setLoadingAccounts] = useState(true);
   const [loadingTx, setLoadingTx] = useState(false);
   const [error, setError] = useState('');
+
+  const [txDetailsOpen, setTxDetailsOpen] = useState(false);
+  const [txDetailsLoading, setTxDetailsLoading] = useState(false);
+  const [txDetailsError, setTxDetailsError] = useState('');
+  const [selectedTx, setSelectedTx] = useState(null);
+
+  const loadAccounts = useCallback(async () => {
+    setLoadingAccounts(true);
+    setError('');
+    try {
+      const list = await getMyAccounts();
+      const safeList = Array.isArray(list) ? list : [];
+      setAccounts(safeList);
+      if (safeList.length > 0) {
+        const matched = safeList.find((a) => String(a.id) === urlAccountId);
+        const resolvedId = String((matched || safeList[0]).id);
+        setSelectedAccountId(resolvedId);
+        if (urlAccountId !== resolvedId) {
+          setSearchParams({ accountId: resolvedId }, { replace: true });
+        }
+      } else {
+        setSelectedAccountId('');
+      }
+    } catch (err) {
+      setError(err?.response?.data?.message || err?.message || 'Unable to load accounts.');
+    } finally {
+      setLoadingAccounts(false);
+    }
+  }, [urlAccountId, setSearchParams]);
 
   useEffect(() => {
     let isMounted = true;
@@ -67,8 +151,15 @@ export default function CustomerTransactionsPage() {
         if (!isMounted) return;
         const safeList = Array.isArray(list) ? list : [];
         setAccounts(safeList);
-        if (safeList.length > 0 && safeList[0]?.id) {
-          setSelectedAccountId(String(safeList[0].id));
+        if (safeList.length > 0) {
+          const matched = safeList.find((a) => String(a.id) === urlAccountId);
+          const resolvedId = String((matched || safeList[0]).id);
+          setSelectedAccountId(resolvedId);
+          if (urlAccountId !== resolvedId) {
+            setSearchParams({ accountId: resolvedId }, { replace: true });
+          }
+        } else {
+          setSelectedAccountId('');
         }
       })
       .catch((err) => {
@@ -83,7 +174,30 @@ export default function CustomerTransactionsPage() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [urlAccountId, setSearchParams]);
+
+  const loadTransactions = useCallback(async () => {
+    if (!selectedAccountId) return;
+    setLoadingTx(true);
+    setError('');
+    try {
+      const txPage = await getAccountTransactions(selectedAccountId, {
+        page,
+        size: rowsPerPage,
+        transactionType: appliedFilters.transactionType,
+        startDate: appliedFilters.startDate,
+        endDate: appliedFilters.endDate,
+      });
+      setTransactions(Array.isArray(txPage?.content) ? txPage.content : []);
+      setTotalElements(typeof txPage?.totalElements === 'number' ? txPage.totalElements : 0);
+    } catch (err) {
+      setError(err?.response?.data?.message || err?.message || 'Unable to load transactions.');
+      setTransactions([]);
+      setTotalElements(0);
+    } finally {
+      setLoadingTx(false);
+    }
+  }, [selectedAccountId, page, rowsPerPage, appliedFilters]);
 
   useEffect(() => {
     if (!selectedAccountId) {
@@ -97,7 +211,13 @@ export default function CustomerTransactionsPage() {
           setLoadingTx(true);
           setError('');
         }
-        return getAccountTransactions(selectedAccountId, { page, size: rowsPerPage });
+        return getAccountTransactions(selectedAccountId, {
+          page,
+          size: rowsPerPage,
+          transactionType: appliedFilters.transactionType,
+          startDate: appliedFilters.startDate,
+          endDate: appliedFilters.endDate,
+        });
       })
       .then((txPage) => {
         if (!isMounted) return;
@@ -118,21 +238,98 @@ export default function CustomerTransactionsPage() {
     return () => {
       isMounted = false;
     };
-  }, [selectedAccountId, page, rowsPerPage]);
+  }, [selectedAccountId, page, rowsPerPage, appliedFilters]);
+
+  const handleAccountChange = (nextId) => {
+    setSelectedAccountId(nextId);
+    setPage(0);
+    setSearchParams({ accountId: nextId });
+  };
+
+  const handleApplyFilters = (e) => {
+    e.preventDefault();
+    setFilterError('');
+    if (startDateInput && endDateInput && startDateInput > endDateInput) {
+      setFilterError('Start date cannot be after end date.');
+      return;
+    }
+    setPage(0);
+    setAppliedFilters({
+      transactionType: typeFilterInput,
+      startDate: startDateInput,
+      endDate: endDateInput,
+    });
+  };
+
+  const handleClearFilters = () => {
+    setTypeFilterInput('');
+    setStartDateInput('');
+    setEndDateInput('');
+    setFilterError('');
+    setPage(0);
+    setAppliedFilters({ transactionType: '', startDate: '', endDate: '' });
+  };
+
+  const handleOpenTxDetails = async (txId) => {
+    setTxDetailsOpen(true);
+    setTxDetailsLoading(true);
+    setTxDetailsError('');
+    setSelectedTx(null);
+    try {
+      const detail = await getTransactionById(txId);
+      setSelectedTx(detail);
+    } catch (err) {
+      setTxDetailsError(
+        err?.response?.data?.message || err?.message || 'Unable to load transaction details.'
+      );
+    } finally {
+      setTxDetailsLoading(false);
+    }
+  };
+
+  const hasActiveFilters = Boolean(
+    appliedFilters.transactionType || appliedFilters.startDate || appliedFilters.endDate
+  );
 
   return (
-    <Box sx={{ maxWidth: 1100, mx: 'auto' }}>
-      <Box sx={{ mb: 3 }}>
-        <Typography variant="h4" sx={{ fontWeight: 700, color: 'text.primary' }}>
-          Transactions
-        </Typography>
-        <Typography variant="body2" color="text.secondary">
-          View transaction history for your assigned bank accounts
-        </Typography>
+    <Box sx={{ maxWidth: 1150, mx: 'auto' }}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
+        <Box>
+          <Typography variant="h4" sx={{ fontWeight: 700, color: 'text.primary' }}>
+            Transaction History
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            Paginated transaction ledger for your assigned bank accounts
+          </Typography>
+        </Box>
+        <Tooltip title="Refresh">
+          <span>
+            <IconButton
+              onClick={accounts.length === 0 ? loadAccounts : loadTransactions}
+              disabled={loadingAccounts || loadingTx}
+              aria-label="Refresh transactions"
+            >
+              <RefreshIcon />
+            </IconButton>
+          </span>
+        </Tooltip>
       </Box>
 
       {error && (
-        <Alert severity="error" sx={{ mb: 3 }} role="alert">
+        <Alert
+          severity="error"
+          sx={{ mb: 3 }}
+          role="alert"
+          action={
+            <Button
+              color="inherit"
+              size="small"
+              onClick={accounts.length === 0 ? loadAccounts : loadTransactions}
+            >
+              Retry
+            </Button>
+          }
+        >
           {error}
         </Alert>
       )}
@@ -161,26 +358,76 @@ export default function CustomerTransactionsPage() {
             </Box>
           ) : (
             <>
-              <Box sx={{ mb: 3, maxWidth: 340 }}>
-                <FormControl fullWidth size="small">
+              {/* Account Selector & Filters */}
+              <Box
+                component="form"
+                onSubmit={handleApplyFilters}
+                sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, alignItems: 'center', mb: 2.5 }}
+              >
+                <FormControl size="small" sx={{ minWidth: 240 }}>
                   <InputLabel id="tx-account-select-label">Account</InputLabel>
                   <Select
                     labelId="tx-account-select-label"
                     value={selectedAccountId}
                     label="Account"
-                    onChange={(e) => {
-                      setSelectedAccountId(e.target.value);
-                      setPage(0);
-                    }}
+                    onChange={(e) => handleAccountChange(e.target.value)}
                   >
                     {accounts.map((acc) => (
                       <MenuItem key={acc.id} value={String(acc.id)}>
-                        {acc.accountType} ({acc.accountNumber})
+                        {acc.accountType} ({maskAccountNumber(acc.accountNumber)})
                       </MenuItem>
                     ))}
                   </Select>
                 </FormControl>
+
+                <TextField
+                  select
+                  size="small"
+                  label="Type"
+                  value={typeFilterInput}
+                  onChange={(e) => setTypeFilterInput(e.target.value)}
+                  sx={{ minWidth: 150 }}
+                >
+                  {TRANSACTION_TYPES.map((t) => (
+                    <MenuItem key={t.value || 'ALL'} value={t.value}>
+                      {t.label}
+                    </MenuItem>
+                  ))}
+                </TextField>
+
+                <TextField
+                  size="small"
+                  label="From Date"
+                  type="date"
+                  value={startDateInput}
+                  onChange={(e) => setStartDateInput(e.target.value)}
+                  slotProps={{ inputLabel: { shrink: true } }}
+                />
+
+                <TextField
+                  size="small"
+                  label="To Date"
+                  type="date"
+                  value={endDateInput}
+                  onChange={(e) => setEndDateInput(e.target.value)}
+                  slotProps={{ inputLabel: { shrink: true } }}
+                />
+
+                <Button type="submit" variant="contained" color="primary" disabled={loadingTx}>
+                  Apply
+                </Button>
+                {hasActiveFilters && (
+                  <Button variant="text" onClick={handleClearFilters} disabled={loadingTx}>
+                    Clear
+                  </Button>
+                )}
               </Box>
+
+              {filterError && (
+                <Alert severity="warning" sx={{ mb: 2 }}>
+                  {filterError}
+                </Alert>
+              )}
 
               {loadingTx ? (
                 <Box sx={{ display: 'flex', justifyContent: 'center', py: 5 }}>
@@ -188,7 +435,9 @@ export default function CustomerTransactionsPage() {
                 </Box>
               ) : transactions.length === 0 ? (
                 <Alert severity="info">
-                  No transactions have been recorded for this account yet.
+                  {hasActiveFilters
+                    ? 'No transactions match the selected filters.'
+                    : 'No transactions have been recorded for this account yet.'}
                 </Alert>
               ) : (
                 <>
@@ -202,31 +451,49 @@ export default function CustomerTransactionsPage() {
                           <TableCell>Description</TableCell>
                           <TableCell align="right">Amount</TableCell>
                           <TableCell align="center">Status</TableCell>
+                          <TableCell align="right">Details</TableCell>
                         </TableRow>
                       </TableHead>
                       <TableBody>
-                        {transactions.map((txn) => (
-                          <TableRow key={txn.id} hover>
-                            <TableCell sx={{ fontSize: '0.85rem' }}>{formatDateTime(txn.createdAt)}</TableCell>
-                            <TableCell sx={{ fontSize: '0.8rem', color: 'text.secondary' }}>
-                              {txn.transactionReference}
-                            </TableCell>
-                            <TableCell>
-                              <Chip label={txn.transactionType} size="small" variant="outlined" />
-                            </TableCell>
-                            <TableCell>{txn.description || '—'}</TableCell>
-                            <TableCell align="right" sx={{ fontWeight: 600 }}>
-                              {formatMoney(txn.amount, txn.currency)}
-                            </TableCell>
-                            <TableCell align="center">
-                              <Chip
-                                label={txn.status}
-                                size="small"
-                                color={txn.status === 'SUCCESS' ? 'success' : 'default'}
-                              />
-                            </TableCell>
-                          </TableRow>
-                        ))}
+                        {transactions.map((txn) => {
+                          const dir = getDirectionLabel(txn, selectedAccountId);
+                          return (
+                            <TableRow key={txn.id} hover>
+                              <TableCell sx={{ fontSize: '0.85rem' }}>
+                                {formatDateTime(txn.createdAt)}
+                              </TableCell>
+                              <TableCell sx={{ fontSize: '0.8rem', color: 'text.secondary' }}>
+                                {txn.transactionReference}
+                              </TableCell>
+                              <TableCell>
+                                <Chip label={txn.transactionType} size="small" variant="outlined" />
+                              </TableCell>
+                              <TableCell>{txn.description || '—'}</TableCell>
+                              <TableCell align="right" sx={{ fontWeight: 700, color: dir.color }}>
+                                {dir.sign}
+                                {formatMoney(txn.amount, txn.currency)}
+                              </TableCell>
+                              <TableCell align="center">
+                                <Chip
+                                  label={txn.status}
+                                  size="small"
+                                  color={txn.status === 'SUCCESS' ? 'success' : 'default'}
+                                />
+                              </TableCell>
+                              <TableCell align="right">
+                                <Tooltip title="View transaction details">
+                                  <IconButton
+                                    size="small"
+                                    aria-label={`View transaction ${txn.transactionReference}`}
+                                    onClick={() => handleOpenTxDetails(txn.id)}
+                                  >
+                                    <VisibilityIcon fontSize="small" />
+                                  </IconButton>
+                                </Tooltip>
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })}
                       </TableBody>
                     </Table>
                   </TableContainer>
@@ -248,6 +515,75 @@ export default function CustomerTransactionsPage() {
           )}
         </CardContent>
       </Card>
+
+      <Dialog open={txDetailsOpen} onClose={() => setTxDetailsOpen(false)} fullWidth maxWidth="sm">
+        <DialogTitle sx={{ fontWeight: 700, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span>Transaction Details</span>
+          {selectedTx?.status && (
+            <Chip
+              label={selectedTx.status}
+              size="small"
+              color={selectedTx.status === 'SUCCESS' ? 'success' : 'default'}
+            />
+          )}
+        </DialogTitle>
+        <DialogContent dividers>
+          {txDetailsLoading && (
+            <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
+              <CircularProgress size={26} />
+            </Box>
+          )}
+          {!txDetailsLoading && txDetailsError && (
+            <Alert severity="error">{txDetailsError}</Alert>
+          )}
+          {!txDetailsLoading && !txDetailsError && selectedTx && (
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
+              <Box>
+                <Typography variant="caption" color="text.secondary">
+                  Reference
+                </Typography>
+                <Typography variant="body2" sx={{ fontWeight: 600, wordBreak: 'break-all' }}>
+                  {selectedTx.transactionReference}
+                </Typography>
+              </Box>
+              <Box>
+                <Typography variant="caption" color="text.secondary">
+                  Type
+                </Typography>
+                <Typography variant="body1" sx={{ fontWeight: 600 }}>
+                  {selectedTx.transactionType}
+                </Typography>
+              </Box>
+              <Box>
+                <Typography variant="caption" color="text.secondary">
+                  Amount
+                </Typography>
+                <Typography variant="h6" sx={{ fontWeight: 700 }}>
+                  {formatMoney(selectedTx.amount, selectedTx.currency)}
+                </Typography>
+              </Box>
+              <Box>
+                <Typography variant="caption" color="text.secondary">
+                  Timestamp
+                </Typography>
+                <Typography variant="body2">{formatDateTime(selectedTx.createdAt)}</Typography>
+              </Box>
+              <Box sx={{ gridColumn: { sm: '1 / -1' } }}>
+                <Divider sx={{ my: 1 }} />
+                <Typography variant="caption" color="text.secondary">
+                  Description
+                </Typography>
+                <Typography variant="body2">{selectedTx.description || '—'}</Typography>
+              </Box>
+            </Box>
+          )}
+        </DialogContent>
+        <DialogActions sx={{ px: 3, py: 2 }}>
+          <Button onClick={() => setTxDetailsOpen(false)} color="inherit">
+            Close
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 }

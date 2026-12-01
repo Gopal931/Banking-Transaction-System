@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import {
   Box,
   Card,
@@ -10,11 +10,17 @@ import {
   Paper,
   Button,
   Divider,
+  IconButton,
+  Tooltip,
 } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
 import AccountBalanceIcon from '@mui/icons-material/AccountBalance';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import VisibilityIcon from '@mui/icons-material/Visibility';
+import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
+import RefreshIcon from '@mui/icons-material/Refresh';
 import { getMyAccounts } from '../../services/api';
+import CustomerAccountDetailsDialog from '../../components/customer/CustomerAccountDetailsDialog';
 
 function maskAccountNumber(accountNumber) {
   if (!accountNumber) return '••••';
@@ -37,6 +43,21 @@ export default function CustomerAccountsPage() {
   const [accounts, setAccounts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [selectedAccountId, setSelectedAccountId] = useState(null);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+
+  const loadAccounts = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const list = await getMyAccounts();
+      setAccounts(Array.isArray(list) ? list : []);
+    } catch (err) {
+      setError(err?.response?.data?.message || err?.message || 'Unable to load accounts.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
@@ -69,17 +90,35 @@ export default function CustomerAccountsPage() {
 
   return (
     <Box sx={{ maxWidth: 1100, mx: 'auto' }}>
-      <Box sx={{ mb: 3 }}>
-        <Typography variant="h4" sx={{ fontWeight: 700, color: 'text.primary' }}>
-          My Accounts
-        </Typography>
-        <Typography variant="body2" color="text.secondary">
-          Bank accounts assigned to your customer profile
-        </Typography>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
+        <Box>
+          <Typography variant="h4" sx={{ fontWeight: 700, color: 'text.primary' }}>
+            My Accounts
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            Bank accounts assigned to your customer profile
+          </Typography>
+        </Box>
+        <Tooltip title="Refresh accounts">
+          <span>
+            <IconButton onClick={loadAccounts} disabled={loading} aria-label="Refresh accounts">
+              <RefreshIcon />
+            </IconButton>
+          </span>
+        </Tooltip>
       </Box>
 
       {error && (
-        <Alert severity="error" sx={{ mb: 3 }} role="alert">
+        <Alert
+          severity="error"
+          sx={{ mb: 3 }}
+          role="alert"
+          action={
+            <Button color="inherit" size="small" onClick={loadAccounts}>
+              Retry
+            </Button>
+          }
+        >
           {error}
         </Alert>
       )}
@@ -131,9 +170,30 @@ export default function CustomerAccountsPage() {
                     <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5, letterSpacing: 1 }}>
                       {maskAccountNumber(acc.accountNumber)}
                     </Typography>
-                    <Typography variant="h5" sx={{ fontWeight: 700 }}>
+                    <Typography variant="h5" sx={{ fontWeight: 700, mb: 2 }}>
                       {formatMoney(acc.balance, acc.currency)}
                     </Typography>
+                    <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        startIcon={<VisibilityIcon />}
+                        onClick={() => {
+                          setSelectedAccountId(acc.id);
+                          setDetailsOpen(true);
+                        }}
+                      >
+                        Details
+                      </Button>
+                      <Button
+                        size="small"
+                        variant="contained"
+                        startIcon={<ReceiptLongIcon />}
+                        onClick={() => navigate(`/customer/transactions?accountId=${acc.id}`)}
+                      >
+                        Transactions
+                      </Button>
+                    </Box>
                   </Paper>
                 ))}
               </Box>
@@ -141,6 +201,16 @@ export default function CustomerAccountsPage() {
           )}
         </CardContent>
       </Card>
+
+      <CustomerAccountDetailsDialog
+        open={detailsOpen}
+        accountId={selectedAccountId}
+        onClose={() => setDetailsOpen(false)}
+        onViewTransactions={(accId) => {
+          setDetailsOpen(false);
+          navigate(`/customer/transactions?accountId=${accId}`);
+        }}
+      />
     </Box>
   );
 }

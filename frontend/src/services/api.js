@@ -201,10 +201,23 @@ export const getMyAccounts = async () => {
  * Retrieve paginated transactions for an owned account via
  * GET /api/accounts/{accountId}/transactions.
  */
-export const getAccountTransactions = async (accountId, { page = 0, size = 10 } = {}) => {
-  const response = await api.get(`/api/accounts/${accountId}/transactions`, {
-    params: { page, size },
-  });
+export const getAccountTransactions = async (
+  accountId,
+  { page = 0, size = 10, transactionType = '', startDate = '', endDate = '' } = {}
+) => {
+  const params = { page, size };
+  if (transactionType) params.transactionType = transactionType;
+  if (startDate) params.startDate = startDate;
+  if (endDate) params.endDate = endDate;
+  const response = await api.get(`/api/accounts/${accountId}/transactions`, { params });
+  return response.data;
+};
+
+/**
+ * Retrieve a single owned transaction by ID via GET /api/transactions/{id}.
+ */
+export const getTransactionById = async (id) => {
+  const response = await api.get(`/api/transactions/${id}`);
   return response.data;
 };
 

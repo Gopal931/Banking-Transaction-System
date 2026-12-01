@@ -189,6 +189,10 @@ class SecurityOwnershipIntegrationTest {
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerAToken))
                 .andExpect(status().isForbidden());
 
+        mockMvc.perform(get("/api/accounts/" + accountB.getId() + "/transactions?transactionType=DEPOSIT")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerAToken))
+                .andExpect(status().isForbidden());
+
         mockMvc.perform(get("/api/transactions/" + txB.getId())
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerAToken))
                 .andExpect(status().isForbidden());

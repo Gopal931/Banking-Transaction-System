@@ -456,6 +456,50 @@ class AccountControllerTest {
                 .hasMessage("Customer must be ACTIVE to open a bank account");
     }
 
+    @Test
+    @DisplayName("18. Account transactions endpoint supports type and date-range filters and rejects invalid filters")
+    void testGetAccountTransactionsWithTypeAndDateFilters() throws Exception {
+        Customer owner = new Customer("Alex", "Morgan", "alex.morgan@example.com", "+1-555-0101", "ACTIVE");
+        owner.setId(1L);
+        Account acc = accountRepo.save(
+                new Account(owner, "ACCT-CHK-33333333", "CHECKING", new java.math.BigDecimal("1000.00"), "USD", "ACTIVE"));
+
+        java.time.OffsetDateTime yesterday = java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC).minusDays(1);
+        java.time.OffsetDateTime today = java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC);
+
+        BankTransaction dep = new BankTransaction("TXN-DEP-1", null, acc, "DEPOSIT",
+                new java.math.BigDecimal("200.00"), "USD", "SUCCESS", "Initial deposit");
+        dep.setCreatedAt(today);
+        txRepo.save(dep);
+
+        BankTransaction wd = new BankTransaction("TXN-WD-1", acc, null, "WITHDRAWAL",
+                new java.math.BigDecimal("50.00"), "USD", "SUCCESS", "ATM withdrawal");
+        wd.setCreatedAt(yesterday);
+        txRepo.save(wd);
+
+        String todayStr = today.toLocalDate().toString();
+        mockMvc.perform(get("/api/accounts/" + acc.getId() + "/transactions")
+                        .param("transactionType", "DEPOSIT")
+                        .param("startDate", todayStr)
+                        .param("endDate", todayStr)
+                        .param("page", "0")
+                        .param("size", "10")
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].transactionReference").value("TXN-DEP-1"))
+                .andExpect(jsonPath("$.totalElements").value(1));
+
+        mockMvc.perform(get("/api/accounts/" + acc.getId() + "/transactions")
+                        .param("transactionType", "UNKNOWN_TYPE"))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(get("/api/accounts/" + acc.getId() + "/transactions")
+                        .param("startDate", "2026-12-10")
+                        .param("endDate", "2026-12-01"))
+                .andExpect(status().isBadRequest());
+    }
+
     static class InMemoryAccountRepository implements AccountRepository {
         private final Map<Long, Account> store = new ConcurrentHashMap<>();
         private long idSequence = 0L;

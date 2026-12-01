@@ -8,6 +8,7 @@ import com.newgen.banking.dto.TransactionResponse;
 import com.newgen.banking.service.AccountService;
 import com.newgen.banking.service.TransactionService;
 import jakarta.validation.Valid;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -19,6 +20,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.time.LocalDate;
 
  // REST Controller for bank account creation endpoints.
 @RestController
@@ -83,8 +86,12 @@ public class AccountController {
     @PreAuthorize("@ownershipService.canAccessAccount(#accountId, authentication)")
     public ResponseEntity<PagedResponse<TransactionResponse>> getAccountTransactions(
             @PathVariable Long accountId,
+            @RequestParam(required = false) String transactionType,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size) {
-        return ResponseEntity.ok(transactionService.getAccountTransactions(accountId, page, size));
+        return ResponseEntity.ok(
+                transactionService.getAccountTransactions(accountId, transactionType, startDate, endDate, page, size));
     }
 }
