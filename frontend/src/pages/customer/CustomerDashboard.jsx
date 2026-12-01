@@ -18,6 +18,7 @@ import {
   CircularProgress,
   IconButton,
   Tooltip,
+  Snackbar,
 } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
 import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet';
@@ -29,6 +30,7 @@ import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 import StatCard from '../../components/StatCard';
+import AccountOperationDialog from '../../components/customer/AccountOperationDialog';
 import { useAuth } from '../../hooks';
 import { getMyAccounts, getAccountTransactions } from '../../services/api';
 
@@ -66,6 +68,8 @@ export default function CustomerDashboard() {
   const [transactions, setTransactions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [opDialog, setOpDialog] = useState({ open: false, mode: 'deposit' });
+  const [successMessage, setSuccessMessage] = useState('');
 
   const loadDashboardData = useCallback(async () => {
     setLoading(true);
@@ -285,7 +289,7 @@ export default function CustomerDashboard() {
                   color="primary"
                   startIcon={<ArrowDownwardIcon />}
                   disabled={!hasActiveAccount}
-                  onClick={() => navigate('/customer/accounts')}
+                  onClick={() => setOpDialog({ open: true, mode: 'deposit' })}
                 >
                   Deposit
                 </Button>
@@ -294,7 +298,7 @@ export default function CustomerDashboard() {
                   color="primary"
                   startIcon={<ArrowUpwardIcon />}
                   disabled={!hasActiveAccount}
-                  onClick={() => navigate('/customer/accounts')}
+                  onClick={() => setOpDialog({ open: true, mode: 'withdraw' })}
                 >
                   Withdraw
                 </Button>
@@ -446,6 +450,37 @@ export default function CustomerDashboard() {
           </Card>
         </>
       )}
+
+      {opDialog.open && (
+        <AccountOperationDialog
+          open={opDialog.open}
+          mode={opDialog.mode}
+          accounts={accounts}
+          onClose={() => setOpDialog((p) => ({ ...p, open: false }))}
+          onSuccess={async (txResult) => {
+            setSuccessMessage(
+              `${txResult.transactionType} succeeded (Ref: ${txResult.transactionReference}, Status: ${txResult.status}).`
+            );
+            await handleRefresh();
+          }}
+        />
+      )}
+
+      <Snackbar
+        open={Boolean(successMessage)}
+        autoHideDuration={5000}
+        onClose={() => setSuccessMessage('')}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+      >
+        <Alert
+          onClose={() => setSuccessMessage('')}
+          severity="success"
+          variant="filled"
+          sx={{ width: '100%' }}
+        >
+          {successMessage}
+        </Alert>
+      </Snackbar>
     </Box>
   );
 }

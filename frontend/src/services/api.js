@@ -222,6 +222,48 @@ export const getTransactionById = async (id) => {
 };
 
 /**
+ * Deposit funds into an owned active account via POST /api/transactions/deposit.
+ */
+export const depositFunds = async ({ accountId, amount, description }, idempotencyKey) => {
+  const headers = idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {};
+  const response = await api.post(
+    '/api/transactions/deposit',
+    { accountId, amount, description },
+    { headers }
+  );
+  return response.data;
+};
+
+/**
+ * Withdraw funds from an owned active account via POST /api/transactions/withdraw.
+ */
+export const withdrawFunds = async ({ accountId, amount, description }, idempotencyKey) => {
+  const headers = idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {};
+  const response = await api.post(
+    '/api/transactions/withdraw',
+    { accountId, amount, description },
+    { headers }
+  );
+  return response.data;
+};
+
+/**
+ * Transfer funds between active accounts via POST /api/transactions/transfer.
+ */
+export const transferFunds = async (
+  { sourceAccountId, targetAccountId, amount, description },
+  idempotencyKey
+) => {
+  const headers = idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {};
+  const response = await api.post(
+    '/api/transactions/transfer',
+    { sourceAccountId, targetAccountId, amount, description },
+    { headers }
+  );
+  return response.data;
+};
+
+/**
  * Search and paginate all accounts (Admin) via GET /api/accounts.
  */
 export const searchAccounts = async ({

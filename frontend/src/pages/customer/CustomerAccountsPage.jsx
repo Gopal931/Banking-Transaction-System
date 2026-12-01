@@ -12,6 +12,7 @@ import {
   Divider,
   IconButton,
   Tooltip,
+  Snackbar,
 } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
 import AccountBalanceIcon from '@mui/icons-material/AccountBalance';
@@ -19,8 +20,11 @@ import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 import RefreshIcon from '@mui/icons-material/Refresh';
+import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
+import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import { getMyAccounts } from '../../services/api';
 import CustomerAccountDetailsDialog from '../../components/customer/CustomerAccountDetailsDialog';
+import AccountOperationDialog from '../../components/customer/AccountOperationDialog';
 
 function maskAccountNumber(accountNumber) {
   if (!accountNumber) return '••••';
@@ -45,6 +49,8 @@ export default function CustomerAccountsPage() {
   const [error, setError] = useState('');
   const [selectedAccountId, setSelectedAccountId] = useState(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [opDialog, setOpDialog] = useState({ open: false, mode: 'deposit', accountId: '' });
+  const [successMessage, setSuccessMessage] = useState('');
 
   const loadAccounts = useCallback(async () => {
     setLoading(true);
@@ -187,11 +193,35 @@ export default function CustomerAccountsPage() {
                       </Button>
                       <Button
                         size="small"
-                        variant="contained"
+                        variant="outlined"
                         startIcon={<ReceiptLongIcon />}
                         onClick={() => navigate(`/customer/transactions?accountId=${acc.id}`)}
                       >
                         Transactions
+                      </Button>
+                      <Button
+                        size="small"
+                        variant="contained"
+                        color="primary"
+                        startIcon={<ArrowDownwardIcon />}
+                        disabled={acc.status !== 'ACTIVE'}
+                        onClick={() =>
+                          setOpDialog({ open: true, mode: 'deposit', accountId: String(acc.id) })
+                        }
+                      >
+                        Deposit
+                      </Button>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        color="secondary"
+                        startIcon={<ArrowUpwardIcon />}
+                        disabled={acc.status !== 'ACTIVE'}
+                        onClick={() =>
+                          setOpDialog({ open: true, mode: 'withdraw', accountId: String(acc.id) })
+                        }
+                      >
+                        Withdraw
                       </Button>
                     </Box>
                   </Paper>
@@ -211,6 +241,38 @@ export default function CustomerAccountsPage() {
           navigate(`/customer/transactions?accountId=${accId}`);
         }}
       />
+
+      {opDialog.open && (
+        <AccountOperationDialog
+          open={opDialog.open}
+          mode={opDialog.mode}
+          accounts={accounts}
+          initialAccountId={opDialog.accountId}
+          onClose={() => setOpDialog((p) => ({ ...p, open: false }))}
+          onSuccess={async (txResult) => {
+            setSuccessMessage(
+              `${txResult.transactionType} succeeded (Ref: ${txResult.transactionReference}, Status: ${txResult.status}).`
+            );
+            await loadAccounts();
+          }}
+        />
+      )}
+
+      <Snackbar
+        open={Boolean(successMessage)}
+        autoHideDuration={5000}
+        onClose={() => setSuccessMessage('')}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+      >
+        <Alert
+          onClose={() => setSuccessMessage('')}
+          severity="success"
+          variant="filled"
+          sx={{ width: '100%' }}
+        >
+          {successMessage}
+        </Alert>
+      </Snackbar>
     </Box>
   );
 }
