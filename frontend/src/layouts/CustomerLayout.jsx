@@ -26,6 +26,7 @@ import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
 import PersonIcon from '@mui/icons-material/Person';
 import LogoutIcon from '@mui/icons-material/Logout';
 import AdminPanelSettingsIcon from '@mui/icons-material/AdminPanelSettings';
+import { useAuth } from '../hooks';
 
 const DRAWER_WIDTH = 260;
 
@@ -39,14 +40,31 @@ const customerNavItems = [
 
 export default function CustomerLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const navigate = useNavigate();
   const location = useLocation();
+  const { user, logout } = useAuth();
 
   const handleDrawerToggle = () => {
     setMobileOpen(!mobileOpen);
   };
+
+  const handleLogout = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await logout();
+      navigate('/customer/login', { replace: true });
+    } finally {
+      setLoggingOut(false);
+    }
+  };
+
+  const customerDisplayName = user
+    ? `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email
+    : 'Customer';
 
   const drawerContent = (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
@@ -101,8 +119,9 @@ export default function CustomerLayout() {
           startIcon={<AdminPanelSettingsIcon />}
           onClick={() => navigate('/admin/login')}
           sx={{ mb: 1.5 }}
+          disabled={loggingOut}
         >
-          Switch to Admin Portal
+          Admin Portal
         </Button>
         <Button
           fullWidth
@@ -110,9 +129,10 @@ export default function CustomerLayout() {
           color="inherit"
           size="small"
           startIcon={<LogoutIcon />}
-          onClick={() => navigate('/customer/login')}
+          onClick={handleLogout}
+          disabled={loggingOut}
         >
-          Logout Demo
+          {loggingOut ? 'Signing Out...' : 'Logout'}
         </Button>
       </Box>
     </Box>
@@ -144,13 +164,26 @@ export default function CustomerLayout() {
             <Typography variant="h6" noWrap sx={{ fontWeight: 600 }}>
               Customer Portal
             </Typography>
-            <Chip label="UI Prototype" size="small" color="primary" variant="outlined" />
+            <Chip label="Customer Session" size="small" color="primary" variant="outlined" />
           </Box>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Typography variant="body2" sx={{ display: { xs: 'none', sm: 'block' }, fontWeight: 500 }}>
-              Alex Morgan (Demo User)
-            </Typography>
-            <IconButton color="inherit" onClick={() => navigate('/customer/login')} title="Logout">
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+            <Box sx={{ display: { xs: 'none', sm: 'block' }, textAlign: 'right' }}>
+              <Typography variant="body2" sx={{ fontWeight: 600, lineHeight: 1.2 }}>
+                {customerDisplayName}
+              </Typography>
+              {user?.email && (
+                <Typography variant="caption" color="text.secondary">
+                  {user.email}
+                </Typography>
+              )}
+            </Box>
+            <IconButton
+              color="inherit"
+              onClick={handleLogout}
+              title="Logout"
+              aria-label="Logout"
+              disabled={loggingOut}
+            >
               <LogoutIcon fontSize="small" />
             </IconButton>
           </Box>

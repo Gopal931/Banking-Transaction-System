@@ -11,21 +11,52 @@ import {
   CircularProgress,
   IconButton,
   Tooltip,
+  InputAdornment,
 } from '@mui/material';
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import AccountBalanceIcon from '@mui/icons-material/AccountBalance';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import ErrorOutlinedIcon from '@mui/icons-material/ErrorOutlined';
 import AdminPanelSettingsIcon from '@mui/icons-material/AdminPanelSettings';
+import Visibility from '@mui/icons-material/Visibility';
+import VisibilityOff from '@mui/icons-material/VisibilityOff';
 import { getHealthStatus } from '../../services/api';
+import { useAuth } from '../../hooks';
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function resolveLoginError(error) {
+  const status = error?.response?.status;
+  const serverMessage = error?.response?.data?.message;
+
+  if (status === 401) {
+    return serverMessage || 'Invalid email or password.';
+  }
+  if (status === 403) {
+    return serverMessage || 'Access denied. Please verify your customer account status.';
+  }
+  if (status === 400) {
+    return serverMessage || 'Please enter a valid email address and password.';
+  }
+  if (!error?.response) {
+    return 'Unable to reach the authentication server. Please verify the backend is running.';
+  }
+  return serverMessage || error?.message || 'Sign in failed. Please try again.';
+}
 
 export default function CustomerLoginPage() {
   const navigate = useNavigate();
-  const [email, setEmail] = useState('alex.morgan@example.com');
-  const [password, setPassword] = useState('password123');
+  const location = useLocation();
+  const { authLoading, isAuthenticated, isCustomer, loginCustomer } = useAuth();
 
-  // Backend connection test state (Task 9)
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState({ email: '', password: '' });
+  const [submitError, setSubmitError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
   const [healthStatus, setHealthStatus] = useState(null);
   const [healthLoading, setHealthLoading] = useState(true);
   const [healthError, setHealthError] = useState(null);
@@ -70,10 +101,57 @@ export default function CustomerLoginPage() {
     };
   }, []);
 
-  const handleLoginSubmit = (e) => {
+  const requestedPath = location.state?.from?.pathname;
+  const targetPath =
+    requestedPath && requestedPath.startsWith('/customer') && requestedPath !== '/customer/login'
+      ? requestedPath
+      : '/customer/dashboard';
+
+  if (!authLoading && isAuthenticated && isCustomer) {
+    return <Navigate to={targetPath} replace />;
+  }
+
+  const routeAccessDenied = location.state?.accessDenied || '';
+  const displayedError = submitError || routeAccessDenied;
+
+  const validateForm = () => {
+    const trimmedEmail = email.trim();
+    const nextErrors = { email: '', password: '' };
+
+    if (!trimmedEmail) {
+      nextErrors.email = 'Email address is required.';
+    } else if (!EMAIL_REGEX.test(trimmedEmail)) {
+      nextErrors.email = 'Enter a valid email address.';
+    }
+
+    if (!password) {
+      nextErrors.password = 'Password is required.';
+    }
+
+    setFieldErrors(nextErrors);
+    return !nextErrors.email && !nextErrors.password;
+  };
+
+  const handleLoginSubmit = async (e) => {
     e.preventDefault();
-    // UI Demonstration only - no real authentication
-    navigate('/customer/dashboard');
+    if (submitting || authLoading) {
+      return;
+    }
+
+    setSubmitError('');
+    if (!validateForm()) {
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await loginCustomer(email.trim(), password);
+      navigate(targetPath, { replace: true });
+    } catch (error) {
+      setSubmitError(resolveLoginError(error));
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -106,31 +184,72 @@ export default function CustomerLoginPage() {
             </Typography>
           </Box>
 
-          <Alert severity="info" sx={{ mb: 3 }}>
-            <strong>Demo Mode:</strong> Authentication is not implemented yet.
-            Click <strong>Sign In</strong> to preview the Customer Dashboard.
-          </Alert>
+          {displayedError && (
+            <Alert severity="error" sx={{ mb: 2.5 }} role="alert">
+              {displayedError}
+            </Alert>
+          )}
 
-          <Box component="form" onSubmit={handleLoginSubmit}>
+          <Box component="form" onSubmit={handleLoginSubmit} noValidate>
             <TextField
               fullWidth
+              id="customer-email"
+              name="email"
               label="Email Address"
               type="email"
+              autoComplete="email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                if (fieldErrors.email) {
+                  setFieldErrors((prev) => ({ ...prev, email: '' }));
+                }
+              }}
+              error={Boolean(fieldErrors.email)}
+              helperText={fieldErrors.email}
+              disabled={submitting}
               margin="normal"
               required
               size="small"
             />
             <TextField
               fullWidth
+              id="customer-password"
+              name="password"
               label="Password"
-              type="password"
+              type={showPassword ? 'text' : 'password'}
+              autoComplete="current-password"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                if (fieldErrors.password) {
+                  setFieldErrors((prev) => ({ ...prev, password: '' }));
+                }
+              }}
+              error={Boolean(fieldErrors.password)}
+              helperText={fieldErrors.password}
+              disabled={submitting}
               margin="normal"
               required
               size="small"
+              slotProps={{
+                input: {
+                  endAdornment: (
+                    <InputAdornment position="end">
+                      <IconButton
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        onMouseDown={(e) => e.preventDefault()}
+                        edge="end"
+                        size="small"
+                        disabled={submitting}
+                      >
+                        {showPassword ? <VisibilityOff fontSize="small" /> : <Visibility fontSize="small" />}
+                      </IconButton>
+                    </InputAdornment>
+                  ),
+                },
+              }}
             />
 
             <Button
@@ -138,9 +257,17 @@ export default function CustomerLoginPage() {
               fullWidth
               variant="contained"
               size="large"
+              disabled={submitting || authLoading}
               sx={{ mt: 3, mb: 2, py: 1.2 }}
             >
-              Sign In (Demo)
+              {submitting ? (
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                  <CircularProgress size={20} color="inherit" />
+                  <span>Signing In...</span>
+                </Box>
+              ) : (
+                'Sign In'
+              )}
             </Button>
           </Box>
 
@@ -150,7 +277,6 @@ export default function CustomerLoginPage() {
             </Typography>
           </Divider>
 
-          {/* Backend Connection Health Test Widget (Task 9) */}
           <Box
             sx={{
               p: 2,
@@ -161,7 +287,7 @@ export default function CustomerLoginPage() {
           >
             <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
               <Typography variant="caption" sx={{ fontWeight: 700, letterSpacing: 0.5 }}>
-                BACKEND CONNECTION (http://localhost:8080)
+                BACKEND CONNECTION
               </Typography>
               <Tooltip title="Retest backend health endpoint">
                 <span>
@@ -206,6 +332,7 @@ export default function CustomerLoginPage() {
               size="small"
               startIcon={<AdminPanelSettingsIcon />}
               onClick={() => navigate('/admin/login')}
+              disabled={submitting}
             >
               Go to Admin Login
             </Button>

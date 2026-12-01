@@ -151,6 +151,23 @@ class SecurityOwnershipIntegrationTest {
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerAToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content").isArray());
+
+        // Customer with zero accounts receives 200 OK with empty list
+        Customer zeroCust = customerRepository.save(
+                new Customer("Zero", "Account", "zero." + UUID.randomUUID().toString().substring(0, 8) + "@example.com", "+1-555-9999", "ACTIVE"));
+        AppUser zeroUser = new AppUser(zeroCust.getEmail(), "CUSTOMER", zeroCust, "ACTIVE");
+        zeroUser.setPasswordHash(passwordEncoder.encode("CustPass123!"));
+        zeroUser = appUserRepository.save(zeroUser);
+        String zeroToken = jwtService.generateAccessToken(zeroUser);
+        try {
+            mockMvc.perform(get("/api/customers/me/accounts")
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + zeroToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(0));
+        } finally {
+            appUserRepository.deleteById(zeroUser.getId());
+            customerRepository.deleteById(zeroCust.getId());
+        }
     }
 
     @Test

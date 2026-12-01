@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { AuthContext } from './authContextInstance';
 import {
   adminLogin as adminLoginRequest,
+  customerLogin as customerLoginRequest,
   getCurrentUser,
   logoutSession,
   getStoredToken,
@@ -99,6 +100,30 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
+  const loginCustomer = useCallback(async (email, password) => {
+    const authResponse = await customerLoginRequest({ email, password });
+    if (!authResponse?.accessToken) {
+      throw new Error('Authentication response did not include an access token.');
+    }
+
+    setStoredToken(authResponse.accessToken);
+
+    try {
+      const currentUser = await getCurrentUser();
+      if (currentUser?.role !== 'CUSTOMER') {
+        clearStoredToken();
+        setUser(null);
+        throw new Error('Customer credentials are required.');
+      }
+      setUser(currentUser);
+      return currentUser;
+    } catch (error) {
+      clearStoredToken();
+      setUser(null);
+      throw error;
+    }
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       if (getStoredToken()) {
@@ -119,11 +144,13 @@ export function AuthProvider({ children }) {
       authLoading,
       isAuthenticated: Boolean(user),
       isAdmin: user?.role === 'ADMIN',
+      isCustomer: user?.role === 'CUSTOMER',
       loginAdmin,
+      loginCustomer,
       logout,
       refreshUser,
     }),
-    [user, authLoading, loginAdmin, logout, refreshUser]
+    [user, authLoading, loginAdmin, loginCustomer, logout, refreshUser]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -5,10 +5,15 @@ import CustomerLoginPage from '../pages/auth/CustomerLoginPage';
 import CustomerActivatePage from '../pages/auth/CustomerActivatePage';
 import AdminLoginPage from '../pages/auth/AdminLoginPage';
 import CustomerDashboard from '../pages/customer/CustomerDashboard';
+import CustomerAccountsPage from '../pages/customer/CustomerAccountsPage';
+import CustomerTransactionsPage from '../pages/customer/CustomerTransactionsPage';
+import CustomerTransferPage from '../pages/customer/CustomerTransferPage';
+import CustomerProfilePage from '../pages/customer/CustomerProfilePage';
 import AdminDashboard from '../pages/admin/AdminDashboard';
 import AdminCustomersPage from '../pages/admin/AdminCustomersPage';
 import PlaceholderPage from '../components/PlaceholderPage';
 import ProtectedAdminRoute from '../components/ProtectedAdminRoute';
+import ProtectedCustomerRoute from '../components/ProtectedCustomerRoute';
 
 /**
  * Central routing configuration for Banking Transaction Processing System.
@@ -24,50 +29,16 @@ export default function AppRoutes() {
       <Route path="/customer/activate" element={<CustomerActivatePage />} />
       <Route path="/admin/login" element={<AdminLoginPage />} />
 
-      {/* Customer Portal Nested Routes */}
-      <Route path="/customer" element={<CustomerLayout />}>
-        <Route index element={<Navigate to="/customer/dashboard" replace />} />
-        <Route path="dashboard" element={<CustomerDashboard />} />
-        <Route
-          path="accounts"
-          element={
-            <PlaceholderPage
-              title="My Accounts"
-              description="Manage multiple checking, savings, and fixed-deposit accounts."
-              backUrl="/customer/dashboard"
-            />
-          }
-        />
-        <Route
-          path="transactions"
-          element={
-            <PlaceholderPage
-              title="Transactions History"
-              description="Review past credit and debit transactions, filter by date, and download statements."
-              backUrl="/customer/dashboard"
-            />
-          }
-        />
-        <Route
-          path="transfer"
-          element={
-            <PlaceholderPage
-              title="Fund Transfer"
-              description="Send funds to registered beneficiaries, wire transfers, or schedule recurring payments."
-              backUrl="/customer/dashboard"
-            />
-          }
-        />
-        <Route
-          path="profile"
-          element={
-            <PlaceholderPage
-              title="Customer Profile & Settings"
-              description="Update personal contact info, view security preferences, and manage credentials."
-              backUrl="/customer/dashboard"
-            />
-          }
-        />
+      {/* Protected Customer Portal Nested Routes */}
+      <Route element={<ProtectedCustomerRoute />}>
+        <Route path="/customer" element={<CustomerLayout />}>
+          <Route index element={<Navigate to="/customer/dashboard" replace />} />
+          <Route path="dashboard" element={<CustomerDashboard />} />
+          <Route path="accounts" element={<CustomerAccountsPage />} />
+          <Route path="transactions" element={<CustomerTransactionsPage />} />
+          <Route path="transfer" element={<CustomerTransferPage />} />
+          <Route path="profile" element={<CustomerProfilePage />} />
+        </Route>
       </Route>
 
       {/* Protected Admin Console Nested Routes */}

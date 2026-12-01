@@ -92,6 +92,14 @@ export const adminLogin = async ({ email, password }) => {
 };
 
 /**
+ * Authenticate a customer via POST /api/auth/customer/login.
+ */
+export const customerLogin = async ({ email, password }) => {
+  const response = await api.post('/api/auth/customer/login', { email, password });
+  return response.data;
+};
+
+/**
  * Retrieve the currently authenticated user profile via GET /api/auth/me.
  */
 export const getCurrentUser = async () => {
@@ -177,6 +185,26 @@ export const validateActivationToken = async (token) => {
  */
 export const activateCustomerAccount = async ({ token, password }) => {
   const response = await api.post('/api/auth/activate', { token, password });
+  return response.data;
+};
+
+/**
+ * Retrieve the authenticated customer's own bank accounts via
+ * GET /api/customers/me/accounts (ownership derived from JWT principal).
+ */
+export const getMyAccounts = async () => {
+  const response = await api.get('/api/customers/me/accounts');
+  return response.data;
+};
+
+/**
+ * Retrieve paginated transactions for an owned account via
+ * GET /api/accounts/{accountId}/transactions.
+ */
+export const getAccountTransactions = async (accountId, { page = 0, size = 10 } = {}) => {
+  const response = await api.get(`/api/accounts/${accountId}/transactions`, {
+    params: { page, size },
+  });
   return response.data;
 };
 

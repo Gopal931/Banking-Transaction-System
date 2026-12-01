@@ -418,4 +418,67 @@ class AuthServiceTest {
                 .isInstanceOf(InvalidRequestException.class)
                 .hasMessage("Invalid or expired activation token");
     }
+
+    @Test
+    @DisplayName("9. Customer login enforces CUSTOMER role, active status, and returns /me profile")
+    void testCustomerLoginRoleMismatchAndProfile() {
+        // ADMIN attempting customerLogin -> 401
+        AppUser admin = new AppUser("admin@newgenbank.local", "ADMIN", null, "ACTIVE");
+        admin.setId(1L);
+        admin.setPasswordHash(passwordEncoder.encode("AdminPass@123"));
+        when(appUserRepository.findByEmailIgnoreCaseForUpdate("admin@newgenbank.local"))
+                .thenReturn(Optional.of(admin));
+
+        assertThatThrownBy(() -> authService.customerLogin(
+                new LoginRequest("admin@newgenbank.local", "AdminPass@123")))
+                .isInstanceOf(UnauthorizedException.class)
+                .hasMessage("Invalid email or password");
+
+        // CUSTOMER attempting adminLogin -> 401
+        Customer customer = new Customer("Neha", "Verma", "neha@example.com", "+1-555-0606", "ACTIVE");
+        customer.setId(60L);
+        AppUser customerUser = new AppUser("neha@example.com", "CUSTOMER", customer, "ACTIVE");
+        customerUser.setId(61L);
+        customerUser.setPasswordHash(passwordEncoder.encode("CustPass@123"));
+        when(appUserRepository.findByEmailIgnoreCaseForUpdate("neha@example.com"))
+                .thenReturn(Optional.of(customerUser));
+
+        assertThatThrownBy(() -> authService.adminLogin(
+                new LoginRequest("neha@example.com", "CustPass@123")))
+                .isInstanceOf(UnauthorizedException.class)
+                .hasMessage("Invalid email or password");
+
+        // PENDING_ACTIVATION customer attempting customerLogin -> 401
+        AppUser pendingUser = new AppUser("pending@example.com", "CUSTOMER", customer, "PENDING_ACTIVATION");
+        pendingUser.setId(62L);
+        when(appUserRepository.findByEmailIgnoreCaseForUpdate("pending@example.com"))
+                .thenReturn(Optional.of(pendingUser));
+
+        assertThatThrownBy(() -> authService.customerLogin(
+                new LoginRequest("pending@example.com", "CustPass@123")))
+                .isInstanceOf(UnauthorizedException.class);
+
+        // INACTIVE customer entity attempting customerLogin -> 401
+        Customer inactiveCust = new Customer("Old", "Cust", "inactive@example.com", "+1-555-0707", "INACTIVE");
+        inactiveCust.setId(63L);
+        AppUser inactiveCustUser = new AppUser("inactive@example.com", "CUSTOMER", inactiveCust, "ACTIVE");
+        inactiveCustUser.setId(64L);
+        inactiveCustUser.setPasswordHash(passwordEncoder.encode("CustPass@123"));
+        when(appUserRepository.findByEmailIgnoreCaseForUpdate("inactive@example.com"))
+                .thenReturn(Optional.of(inactiveCustUser));
+
+        assertThatThrownBy(() -> authService.customerLogin(
+                new LoginRequest("inactive@example.com", "CustPass@123")))
+                .isInstanceOf(UnauthorizedException.class);
+
+        // Active customer /me returns customer details
+        when(appUserRepository.findById(61L)).thenReturn(Optional.of(customerUser));
+        when(accountRepository.findByCustomerId(60L)).thenReturn(List.of());
+        var me = authService.getCurrentUser(new com.newgen.banking.security.AuthenticatedUserPrincipal(61L, 60L, "CUSTOMER"));
+        assertThat(me.role()).isEqualTo("CUSTOMER");
+        assertThat(me.customerId()).isEqualTo(60L);
+        assertThat(me.firstName()).isEqualTo("Neha");
+        assertThat(me.lastName()).isEqualTo("Verma");
+        assertThat(me.accountCount()).isZero();
+    }
 }

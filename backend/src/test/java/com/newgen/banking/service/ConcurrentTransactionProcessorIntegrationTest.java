@@ -16,6 +16,7 @@ import com.newgen.banking.repository.AccountRepository;
 import com.newgen.banking.repository.BankTransactionRepository;
 import com.newgen.banking.repository.CustomerRepository;
 import com.newgen.banking.repository.TransactionAuditRepository;
+import com.newgen.banking.security.AuthenticatedUserPrincipal;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -27,8 +28,11 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.math.BigDecimal;
@@ -48,7 +52,7 @@ import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -346,6 +350,7 @@ class ConcurrentTransactionProcessorIntegrationTest {
     void testConflictingConcurrentHttpRequestsReturn409() throws Exception {
         Account account = createTemporaryAccount(new BigDecimal("1000.00"));
         Long accountId = account.getId();
+        Long ownerCustomerId = account.getCustomer().getId();
         String sharedKey = "proc-conflict-" + UUID.randomUUID();
 
         String payloadA = """
@@ -356,8 +361,8 @@ class ConcurrentTransactionProcessorIntegrationTest {
                 """.formatted(accountId);
 
         List<Callable<Integer>> httpTasks = List.of(
-                () -> performDepositStatus(sharedKey, payloadA),
-                () -> performDepositStatus(sharedKey, payloadB)
+                () -> performDepositStatus(sharedKey, payloadA, ownerCustomerId),
+                () -> performDepositStatus(sharedKey, payloadB, ownerCustomerId)
         );
 
         List<TaskOutcome<Integer>> outcomes = runConcurrently(httpTasks);
@@ -412,7 +417,7 @@ class ConcurrentTransactionProcessorIntegrationTest {
                     """.formatted(account.getId());
 
             mockMvc.perform(post("/api/transactions/deposit")
-                            .with(user("1").roles("CUSTOMER"))
+                            .with(authenticatedCustomer(account.getCustomer().getId()))
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(payload))
                     .andExpect(status().isServiceUnavailable())
@@ -539,7 +544,7 @@ class ConcurrentTransactionProcessorIntegrationTest {
     @DisplayName("11. Real Spring MVC GET /api/transactions/not-a-number returns HTTP 400 ErrorResponse safely")
     void testRealSpringMvcTypeMismatchReturns400Safely() throws Exception {
         mockMvc.perform(get("/api/transactions/not-a-number")
-                        .with(user("1").roles("CUSTOMER")))
+                        .with(authenticatedCustomer(1L)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.timestamp").exists())
                 .andExpect(jsonPath("$.status").value(400))
@@ -550,14 +555,23 @@ class ConcurrentTransactionProcessorIntegrationTest {
                 .andExpect(jsonPath("$.message").value(not(containsString("SELECT"))));
     }
 
-    private int performDepositStatus(String idempotencyKey, String payload) throws Exception {
+    private int performDepositStatus(String idempotencyKey, String payload, Long customerId) throws Exception {
         MvcResult result = mockMvc.perform(post("/api/transactions/deposit")
-                        .with(user("1").roles("CUSTOMER"))
+                        .with(authenticatedCustomer(customerId))
                         .header("Idempotency-Key", idempotencyKey)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload))
                 .andReturn();
         return result.getResponse().getStatus();
+    }
+
+    private RequestPostProcessor authenticatedCustomer(Long customerId) {
+        AuthenticatedUserPrincipal principal = new AuthenticatedUserPrincipal(1L, customerId, "CUSTOMER");
+        return authentication(new UsernamePasswordAuthenticationToken(
+                principal,
+                null,
+                List.of(new SimpleGrantedAuthority("ROLE_CUSTOMER"))
+        ));
     }
 
     private <T> List<TaskOutcome<T>> runConcurrently(List<Callable<T>> tasks) throws Exception {

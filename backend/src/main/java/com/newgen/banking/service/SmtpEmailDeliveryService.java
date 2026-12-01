@@ -6,6 +6,8 @@ import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.MailException;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -18,6 +20,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.function.Supplier;
 
 /**
  * Sends multipart HTML + plain-text customer activation emails via {@link JavaMailSender}.
@@ -30,19 +33,38 @@ public class SmtpEmailDeliveryService implements EmailDeliveryService {
     private static final DateTimeFormatter EXPIRY_FORMATTER =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'");
 
-    private final JavaMailSender mailSender;
+    private final Supplier<JavaMailSender> mailSenderSupplier;
     private final String fromAddress;
     private final String fromName;
     private final String applicationName;
     private final String supportEmail;
 
+    @Autowired
     public SmtpEmailDeliveryService(
-            JavaMailSender mailSender,
+            ObjectProvider<JavaMailSender> mailSenderProvider,
             @Value("${app.mail.from:no-reply@newgenbanking.local}") String fromAddress,
             @Value("${app.mail.from-name:NewGen Banking}") String fromName,
             @Value("${app.mail.application-name:NewGen Banking}") String applicationName,
             @Value("${app.mail.support-email:}") String supportEmail) {
-        this.mailSender = mailSender;
+        this(mailSenderProvider::getIfAvailable, fromAddress, fromName, applicationName, supportEmail);
+    }
+
+    SmtpEmailDeliveryService(
+            JavaMailSender mailSender,
+            String fromAddress,
+            String fromName,
+            String applicationName,
+            String supportEmail) {
+        this(() -> mailSender, fromAddress, fromName, applicationName, supportEmail);
+    }
+
+    private SmtpEmailDeliveryService(
+            Supplier<JavaMailSender> mailSenderSupplier,
+            String fromAddress,
+            String fromName,
+            String applicationName,
+            String supportEmail) {
+        this.mailSenderSupplier = mailSenderSupplier;
         this.fromAddress = fromAddress;
         this.fromName = fromName;
         this.applicationName = applicationName;
@@ -60,6 +82,11 @@ public class SmtpEmailDeliveryService implements EmailDeliveryService {
         }
         if (activationUrl == null || activationUrl.isBlank()) {
             throw new EmailDeliveryException("Activation URL could not be constructed");
+        }
+        JavaMailSender mailSender = mailSenderSupplier.get();
+        if (mailSender == null) {
+            throw new EmailDeliveryException(
+                    "Email delivery service is not configured (missing SMTP host configuration)");
         }
 
         String safeName = (customerName != null && !customerName.isBlank()) ? customerName.trim() : "Customer";
