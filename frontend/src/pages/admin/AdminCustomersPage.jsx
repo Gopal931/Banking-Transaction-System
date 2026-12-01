@@ -20,6 +20,10 @@ import {
   InputAdornment,
   Tooltip,
   Snackbar,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import SearchIcon from '@mui/icons-material/Search';
@@ -27,10 +31,12 @@ import ClearIcon from '@mui/icons-material/Clear';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import EditIcon from '@mui/icons-material/Edit';
 import RefreshIcon from '@mui/icons-material/Refresh';
+import MarkEmailReadIcon from '@mui/icons-material/MarkEmailRead';
 import {
   searchCustomers,
   createCustomer,
   updateCustomer,
+  sendCustomerActivationInvitation,
 } from '../../services/api';
 import CustomerFormDialog from '../../components/admin/CustomerFormDialog';
 import CustomerDetailsDialog from '../../components/admin/CustomerDetailsDialog';
@@ -39,6 +45,29 @@ function formatDate(value) {
   if (!value) return '—';
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleDateString();
+}
+
+function getOnlineStatusMeta(status) {
+  switch (status) {
+    case 'ACTIVE':
+      return { label: 'Active', color: 'success' };
+    case 'PENDING_ACTIVATION':
+      return { label: 'Pending Activation', color: 'warning' };
+    case 'LOCKED':
+      return { label: 'Locked', color: 'error' };
+    case 'DISABLED':
+      return { label: 'Disabled', color: 'default' };
+    default:
+      return { label: 'Not Invited', color: 'info' };
+  }
+}
+
+function isEligibleForInvitation(customer) {
+  if (!customer || customer.status !== 'ACTIVE') return false;
+  if (!customer.email || !customer.email.includes('@')) return false;
+  return !customer.onlineBankingStatus ||
+    customer.onlineBankingStatus === 'NOT_INVITED' ||
+    customer.onlineBankingStatus === 'PENDING_ACTIVATION';
 }
 
 export default function AdminCustomersPage() {
@@ -60,6 +89,11 @@ export default function AdminCustomersPage() {
 
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [selectedCustomerId, setSelectedCustomerId] = useState(null);
+  const [detailsRefreshKey, setDetailsRefreshKey] = useState(0);
+
+  const [inviteTarget, setInviteTarget] = useState(null);
+  const [sendingInvite, setSendingInvite] = useState(false);
+  const [inviteError, setInviteError] = useState('');
 
   const loadCustomers = useCallback(async () => {
     setLoading(true);
@@ -157,6 +191,38 @@ export default function AdminCustomersPage() {
     setDetailsOpen(true);
   };
 
+  const handleOpenInviteConfirm = (customer) => {
+    setInviteError('');
+    setInviteTarget(customer);
+  };
+
+  const handleConfirmSendInvite = async () => {
+    if (!inviteTarget || sendingInvite) return;
+
+    setSendingInvite(true);
+    setInviteError('');
+    try {
+      const response = await sendCustomerActivationInvitation(inviteTarget.id);
+      setInviteTarget(null);
+      setSuccessMessage(
+        response?.message ||
+          `Activation invitation sent to ${response?.email || inviteTarget.email}.`
+      );
+      await loadCustomers();
+      if (detailsOpen && selectedCustomerId === inviteTarget.id) {
+        setDetailsRefreshKey((prev) => prev + 1);
+      }
+    } catch (err) {
+      setInviteError(
+        err?.response?.data?.message ||
+          err?.message ||
+          'Failed to send activation invitation.'
+      );
+    } finally {
+      setSendingInvite(false);
+    }
+  };
+
   const handleFormSubmit = async (payload) => {
     if (formMode === 'edit' && editingCustomer) {
       const updated = await updateCustomer(editingCustomer.id, payload);
@@ -189,7 +255,7 @@ export default function AdminCustomersPage() {
             Customer Management
           </Typography>
           <Typography variant="body2" color="text.secondary">
-            Register, search, inspect, and update banking customers
+            Register, search, inspect, update, and invite banking customers to online banking
           </Typography>
         </Box>
         <Button
@@ -295,54 +361,86 @@ export default function AdminCustomersPage() {
                       <TableCell>Name</TableCell>
                       <TableCell>Email</TableCell>
                       <TableCell>Phone</TableCell>
-                      <TableCell>Status</TableCell>
+                      <TableCell>Profile Status</TableCell>
+                      <TableCell>Online Banking</TableCell>
                       <TableCell>Created</TableCell>
                       <TableCell align="right">Actions</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
-                    {customers.map((customer) => (
-                      <TableRow key={customer.id} hover>
-                        <TableCell sx={{ fontWeight: 600, color: 'text.secondary' }}>
-                          #{customer.id}
-                        </TableCell>
-                        <TableCell sx={{ fontWeight: 600 }}>
-                          {customer.firstName} {customer.lastName}
-                        </TableCell>
-                        <TableCell>{customer.email}</TableCell>
-                        <TableCell>{customer.phone}</TableCell>
-                        <TableCell>
-                          <Chip
-                            label={customer.status}
-                            size="small"
-                            color={customer.status === 'ACTIVE' ? 'success' : 'default'}
-                          />
-                        </TableCell>
-                        <TableCell sx={{ color: 'text.secondary', fontSize: '0.85rem' }}>
-                          {formatDate(customer.createdAt)}
-                        </TableCell>
-                        <TableCell align="right">
-                          <Tooltip title="View details">
-                            <IconButton
+                    {customers.map((customer) => {
+                      const onlineMeta = getOnlineStatusMeta(customer.onlineBankingStatus);
+                      const canInvite = isEligibleForInvitation(customer);
+                      return (
+                        <TableRow key={customer.id} hover>
+                          <TableCell sx={{ fontWeight: 600, color: 'text.secondary' }}>
+                            #{customer.id}
+                          </TableCell>
+                          <TableCell sx={{ fontWeight: 600 }}>
+                            {customer.firstName} {customer.lastName}
+                          </TableCell>
+                          <TableCell>{customer.email}</TableCell>
+                          <TableCell>{customer.phone}</TableCell>
+                          <TableCell>
+                            <Chip
+                              label={customer.status}
                               size="small"
-                              aria-label={`View ${customer.firstName} ${customer.lastName}`}
-                              onClick={() => handleOpenDetails(customer.id)}
-                            >
-                              <VisibilityIcon fontSize="small" />
-                            </IconButton>
-                          </Tooltip>
-                          <Tooltip title="Edit customer">
-                            <IconButton
+                              color={customer.status === 'ACTIVE' ? 'success' : 'default'}
+                              variant="outlined"
+                            />
+                          </TableCell>
+                          <TableCell>
+                            <Chip
+                              label={onlineMeta.label}
                               size="small"
-                              aria-label={`Edit ${customer.firstName} ${customer.lastName}`}
-                              onClick={() => handleOpenEdit(customer)}
-                            >
-                              <EditIcon fontSize="small" />
-                            </IconButton>
-                          </Tooltip>
-                        </TableCell>
-                      </TableRow>
-                    ))}
+                              color={onlineMeta.color}
+                            />
+                          </TableCell>
+                          <TableCell sx={{ color: 'text.secondary', fontSize: '0.85rem' }}>
+                            {formatDate(customer.createdAt)}
+                          </TableCell>
+                          <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                            {canInvite && (
+                              <Tooltip
+                                title={
+                                  customer.onlineBankingStatus === 'PENDING_ACTIVATION'
+                                    ? 'Resend activation invitation'
+                                    : 'Send activation invitation'
+                                }
+                              >
+                                <IconButton
+                                  size="small"
+                                  color="primary"
+                                  aria-label={`Send activation invitation to ${customer.firstName} ${customer.lastName}`}
+                                  onClick={() => handleOpenInviteConfirm(customer)}
+                                  disabled={sendingInvite}
+                                >
+                                  <MarkEmailReadIcon fontSize="small" />
+                                </IconButton>
+                              </Tooltip>
+                            )}
+                            <Tooltip title="View details">
+                              <IconButton
+                                size="small"
+                                aria-label={`View ${customer.firstName} ${customer.lastName}`}
+                                onClick={() => handleOpenDetails(customer.id)}
+                              >
+                                <VisibilityIcon fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+                            <Tooltip title="Edit customer">
+                              <IconButton
+                                size="small"
+                                aria-label={`Edit ${customer.firstName} ${customer.lastName}`}
+                                onClick={() => handleOpenEdit(customer)}
+                              >
+                                <EditIcon fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
                   </TableBody>
                 </Table>
               </TableContainer>
@@ -377,13 +475,63 @@ export default function AdminCustomersPage() {
       <CustomerDetailsDialog
         open={detailsOpen}
         customerId={selectedCustomerId}
+        refreshKey={detailsRefreshKey}
         onClose={() => setDetailsOpen(false)}
         onEdit={handleOpenEdit}
+        onSendActivation={handleOpenInviteConfirm}
       />
+
+      <Dialog
+        open={Boolean(inviteTarget)}
+        onClose={sendingInvite ? undefined : () => setInviteTarget(null)}
+        maxWidth="xs"
+        fullWidth
+      >
+        <DialogTitle sx={{ fontWeight: 700 }}>
+          Send Activation Invitation
+        </DialogTitle>
+        <DialogContent dividers>
+          {inviteError && (
+            <Alert severity="error" sx={{ mb: 2 }} role="alert">
+              {inviteError}
+            </Alert>
+          )}
+          <Typography variant="body2" sx={{ mb: 1.5 }}>
+            Send an online-banking activation email to{' '}
+            <strong>
+              {inviteTarget?.firstName} {inviteTarget?.lastName}
+            </strong>{' '}
+            at <strong>{inviteTarget?.email}</strong>?
+          </Typography>
+          <Typography variant="caption" color="text.secondary">
+            The email will contain a single-use activation link valid for 24 hours. Any previous unused activation link for this customer will be revoked.
+          </Typography>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, py: 2 }}>
+          <Button
+            onClick={() => setInviteTarget(null)}
+            disabled={sendingInvite}
+            color="inherit"
+          >
+            Cancel
+          </Button>
+          <Button
+            variant="contained"
+            color="primary"
+            onClick={handleConfirmSendInvite}
+            disabled={sendingInvite}
+            startIcon={
+              sendingInvite ? <CircularProgress size={16} color="inherit" /> : <MarkEmailReadIcon />
+            }
+          >
+            {sendingInvite ? 'Sending...' : 'Send Invitation'}
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       <Snackbar
         open={Boolean(successMessage)}
-        autoHideDuration={4000}
+        autoHideDuration={5000}
         onClose={() => setSuccessMessage('')}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
       >

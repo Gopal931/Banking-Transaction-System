@@ -20,6 +20,7 @@ import {
   Paper,
 } from '@mui/material';
 import EditIcon from '@mui/icons-material/Edit';
+import MarkEmailReadIcon from '@mui/icons-material/MarkEmailRead';
 import { getCustomerById, getCustomerAccounts } from '../../services/api';
 
 function formatDateTime(value) {
@@ -28,11 +29,36 @@ function formatDateTime(value) {
   return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
 }
 
+function getOnlineStatusMeta(status) {
+  switch (status) {
+    case 'ACTIVE':
+      return { label: 'Active', color: 'success' };
+    case 'PENDING_ACTIVATION':
+      return { label: 'Pending Activation', color: 'warning' };
+    case 'LOCKED':
+      return { label: 'Locked', color: 'error' };
+    case 'DISABLED':
+      return { label: 'Disabled', color: 'default' };
+    default:
+      return { label: 'Not Invited', color: 'info' };
+  }
+}
+
+function isEligibleForInvitation(customer) {
+  if (!customer || customer.status !== 'ACTIVE') return false;
+  if (!customer.email || !customer.email.includes('@')) return false;
+  return !customer.onlineBankingStatus ||
+    customer.onlineBankingStatus === 'NOT_INVITED' ||
+    customer.onlineBankingStatus === 'PENDING_ACTIVATION';
+}
+
 export default function CustomerDetailsDialog({
   open,
   customerId,
+  refreshKey = 0,
   onClose,
   onEdit,
+  onSendActivation,
 }) {
   const [customer, setCustomer] = useState(null);
   const [accounts, setAccounts] = useState([]);
@@ -80,19 +106,32 @@ export default function CustomerDetailsDialog({
     return () => {
       isMounted = false;
     };
-  }, [open, customerId]);
+  }, [open, customerId, refreshKey]);
+
+  const onlineStatusMeta = getOnlineStatusMeta(customer?.onlineBankingStatus);
+  const canInvite = isEligibleForInvitation(customer);
 
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="md">
-      <DialogTitle sx={{ fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+      <DialogTitle sx={{ fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
         <span>Customer Details</span>
-        {customer?.status && (
-          <Chip
-            label={customer.status}
-            size="small"
-            color={customer.status === 'ACTIVE' ? 'success' : 'default'}
-          />
-        )}
+        <Box sx={{ display: 'flex', gap: 1 }}>
+          {customer?.status && (
+            <Chip
+              label={`Profile: ${customer.status}`}
+              size="small"
+              color={customer.status === 'ACTIVE' ? 'success' : 'default'}
+              variant="outlined"
+            />
+          )}
+          {customer && (
+            <Chip
+              label={`Online: ${onlineStatusMeta.label}`}
+              size="small"
+              color={onlineStatusMeta.color}
+            />
+          )}
+        </Box>
       </DialogTitle>
 
       <DialogContent dividers>
@@ -149,15 +188,19 @@ export default function CustomerDetailsDialog({
               </Box>
               <Box>
                 <Typography variant="caption" color="text.secondary">
-                  Created At
+                  Online Banking Status
                 </Typography>
-                <Typography variant="body2">{formatDateTime(customer.createdAt)}</Typography>
+                <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                  {onlineStatusMeta.label}
+                </Typography>
               </Box>
               <Box>
                 <Typography variant="caption" color="text.secondary">
-                  Last Updated
+                  Created At / Updated At
                 </Typography>
-                <Typography variant="body2">{formatDateTime(customer.updatedAt)}</Typography>
+                <Typography variant="body2">
+                  {formatDateTime(customer.createdAt)} / {formatDateTime(customer.updatedAt)}
+                </Typography>
               </Box>
             </Box>
 
@@ -213,6 +256,18 @@ export default function CustomerDetailsDialog({
         <Button onClick={onClose} color="inherit">
           Close
         </Button>
+        {customer && canInvite && onSendActivation && (
+          <Button
+            variant="outlined"
+            color="primary"
+            startIcon={<MarkEmailReadIcon />}
+            onClick={() => onSendActivation(customer)}
+          >
+            {customer.onlineBankingStatus === 'PENDING_ACTIVATION'
+              ? 'Resend Activation Email'
+              : 'Send Activation Invitation'}
+          </Button>
+        )}
         {customer && onEdit && (
           <Button
             variant="contained"

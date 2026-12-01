@@ -8,7 +8,9 @@ import com.newgen.banking.dto.CustomerRequest;
 import com.newgen.banking.dto.LoginRequest;
 import com.newgen.banking.exception.ConflictException;
 import com.newgen.banking.exception.DuplicateEmailException;
+import com.newgen.banking.exception.EmailDeliveryException;
 import com.newgen.banking.exception.InvalidRequestException;
+import com.newgen.banking.exception.ResourceNotFoundException;
 import com.newgen.banking.exception.UnauthorizedException;
 import com.newgen.banking.model.Account;
 import com.newgen.banking.model.AppUser;
@@ -64,6 +66,9 @@ class AuthServiceTest {
     @Mock
     private RevokedJwtRepository revokedJwtRepository;
 
+    @Mock
+    private EmailDeliveryService emailDeliveryService;
+
     private PasswordEncoder passwordEncoder;
     private JwtService jwtService;
     private AuthPersistenceService authPersistenceService;
@@ -77,7 +82,8 @@ class AuthServiceTest {
                 "unit-test-auth-service-jwt-secret-key-256-bits!!".getBytes(StandardCharsets.UTF_8)));
         jwtProperties.setExpirationMs(3_600_000L);
         jwtService = new JwtService(jwtProperties);
-        authPersistenceService = new AuthPersistenceService(appUserRepository, accountRepository, passwordEncoder);
+        authPersistenceService = new AuthPersistenceService(
+                appUserRepository, customerRepository, activationTokenRepository, accountRepository, passwordEncoder);
         authService = new AuthService(
                 authPersistenceService,
                 appUserRepository,
@@ -87,10 +93,12 @@ class AuthServiceTest {
                 revokedJwtRepository,
                 jwtService,
                 passwordEncoder,
+                emailDeliveryService,
                 new MockEnvironment(),
                 15L,
                 true,
-                false
+                false,
+                "http://localhost:5173"
         );
     }
 
@@ -185,6 +193,8 @@ class AuthServiceTest {
             if (u.getId() == null) u.setId(22L);
             return u;
         });
+        when(activationTokenRepository.save(any(CustomerActivationToken.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
 
         ActivationInvitationResponse invite = authService.createActivationInvitation(11L);
         assertThat(invite.activationToken()).isNotBlank();
@@ -226,7 +236,7 @@ class AuthServiceTest {
         AuthService prodAuthService = new AuthService(
                 authPersistenceService, appUserRepository, customerRepository, accountRepository,
                 activationTokenRepository, revokedJwtRepository, jwtService, passwordEncoder,
-                prodEnv, 15L, false, false);
+                emailDeliveryService, prodEnv, 15L, false, false, "http://localhost:5173");
 
         assertThatThrownBy(() -> prodAuthService.createActivationInvitation(11L))
                 .isInstanceOf(IllegalStateException.class)
@@ -273,5 +283,118 @@ class AuthServiceTest {
         assertThatThrownBy(() -> customerService.updateCustomer(
                 77L, new CustomerRequest("Old", "Name", "taken@example.com", "+1-555-0100")))
                 .isInstanceOf(DuplicateEmailException.class);
+    }
+
+    @Test
+    @DisplayName("6. Activation email delivery hides raw token in response and builds frontend URL")
+    void testActivationEmailSentWithoutExposingToken() {
+        AuthService emailEnabledService = new AuthService(
+                authPersistenceService,
+                appUserRepository,
+                customerRepository,
+                accountRepository,
+                activationTokenRepository,
+                revokedJwtRepository,
+                jwtService,
+                passwordEncoder,
+                emailDeliveryService,
+                new MockEnvironment(),
+                15L,
+                false,
+                true,
+                "http://localhost:5173/"
+        );
+
+        Customer customer = new Customer("Priya", "Sharma", "priya@example.com", "+1-555-0202", "ACTIVE");
+        customer.setId(30L);
+        when(customerRepository.findById(30L)).thenReturn(Optional.of(customer));
+        when(appUserRepository.findByCustomerId(30L)).thenReturn(Optional.empty());
+        when(appUserRepository.existsByEmailIgnoreCase("priya@example.com")).thenReturn(false);
+        when(appUserRepository.save(any(AppUser.class))).thenAnswer(inv -> {
+            AppUser u = inv.getArgument(0);
+            if (u.getId() == null) u.setId(31L);
+            return u;
+        });
+        when(activationTokenRepository.save(any(CustomerActivationToken.class)))
+                .thenAnswer(inv -> {
+                    CustomerActivationToken t = inv.getArgument(0);
+                    t.setId(901L);
+                    return t;
+                });
+
+        ActivationInvitationResponse response = emailEnabledService.createActivationInvitation(30L);
+        assertThat(response.emailSent()).isTrue();
+        assertThat(response.email()).isEqualTo("priya@example.com");
+        assertThat(response.activationToken()).isNull();
+        assertThat(response.activationPath()).isNull();
+
+        ArgumentCaptor<String> urlCaptor = ArgumentCaptor.forClass(String.class);
+        verify(emailDeliveryService).sendActivationEmail(
+                org.mockito.ArgumentMatchers.eq("priya@example.com"),
+                org.mockito.ArgumentMatchers.eq("Priya Sharma"),
+                urlCaptor.capture(),
+                any(OffsetDateTime.class)
+        );
+        assertThat(urlCaptor.getValue()).startsWith("http://localhost:5173/customer/activate?token=");
+    }
+
+    @Test
+    @DisplayName("7. Activation email failure revokes issued token and rejects already-active/missing customer")
+    void testActivationEmailFailureRevokesTokenAndRejectsIneligibleCustomers() {
+        AuthService emailEnabledService = new AuthService(
+                authPersistenceService,
+                appUserRepository,
+                customerRepository,
+                accountRepository,
+                activationTokenRepository,
+                revokedJwtRepository,
+                jwtService,
+                passwordEncoder,
+                emailDeliveryService,
+                new MockEnvironment(),
+                15L,
+                false,
+                true,
+                "http://localhost:5173"
+        );
+
+        // Missing customer -> 404
+        when(customerRepository.findById(999L)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> emailEnabledService.createActivationInvitation(999L))
+                .isInstanceOf(ResourceNotFoundException.class);
+
+        // Already active AppUser -> 409 Conflict
+        Customer activeCust = new Customer("Active", "User", "active@example.com", "+1-555-0303", "ACTIVE");
+        activeCust.setId(40L);
+        AppUser activeUser = new AppUser("active@example.com", "CUSTOMER", activeCust, "ACTIVE");
+        when(customerRepository.findById(40L)).thenReturn(Optional.of(activeCust));
+        when(appUserRepository.findByCustomerId(40L)).thenReturn(Optional.of(activeUser));
+        assertThatThrownBy(() -> emailEnabledService.createActivationInvitation(40L))
+                .isInstanceOf(ConflictException.class);
+
+        // SMTP failure -> revokes newly issued token
+        Customer pendingCust = new Customer("Fail", "Mail", "fail@example.com", "+1-555-0404", "ACTIVE");
+        pendingCust.setId(41L);
+        when(customerRepository.findById(41L)).thenReturn(Optional.of(pendingCust));
+        when(appUserRepository.findByCustomerId(41L)).thenReturn(Optional.empty());
+        when(appUserRepository.existsByEmailIgnoreCase("fail@example.com")).thenReturn(false);
+        when(appUserRepository.save(any(AppUser.class))).thenAnswer(inv -> {
+            AppUser u = inv.getArgument(0);
+            if (u.getId() == null) u.setId(42L);
+            return u;
+        });
+
+        CustomerActivationToken issuedToken = new CustomerActivationToken();
+        issuedToken.setId(777L);
+        when(activationTokenRepository.save(any(CustomerActivationToken.class)))
+                .thenReturn(issuedToken);
+        when(activationTokenRepository.findById(777L)).thenReturn(Optional.of(issuedToken));
+        org.mockito.Mockito.doThrow(new EmailDeliveryException("SMTP down"))
+                .when(emailDeliveryService)
+                .sendActivationEmail(any(), any(), any(), any());
+
+        assertThatThrownBy(() -> emailEnabledService.createActivationInvitation(41L))
+                .isInstanceOf(EmailDeliveryException.class);
+        assertThat(issuedToken.getRevokedAt()).isNotNull();
     }
 }

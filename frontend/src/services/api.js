@@ -151,4 +151,15 @@ export const getCustomerAccounts = async (customerId) => {
   return response.data;
 };
 
+/**
+ * Send or resend an online-banking activation email invitation via
+ * POST /api/admin/customers/{customerId}/activation.
+ */
+export const sendCustomerActivationInvitation = async (customerId) => {
+  const response = await api.post(`/api/admin/customers/${customerId}/activation`, null, {
+    timeout: 20000,
+  });
+  return response.data;
+};
+
 export default api;

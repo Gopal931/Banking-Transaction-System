@@ -1,9 +1,15 @@
 package com.newgen.banking.service;
 
+import com.newgen.banking.exception.ConflictException;
+import com.newgen.banking.exception.InvalidRequestException;
+import com.newgen.banking.exception.ResourceNotFoundException;
 import com.newgen.banking.model.AppUser;
 import com.newgen.banking.model.Customer;
+import com.newgen.banking.model.CustomerActivationToken;
 import com.newgen.banking.repository.AccountRepository;
 import com.newgen.banking.repository.AppUserRepository;
+import com.newgen.banking.repository.CustomerActivationTokenRepository;
+import com.newgen.banking.repository.CustomerRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -24,14 +30,20 @@ public class AuthPersistenceService {
     static final int MAX_FAILED_ATTEMPTS = 5;
 
     private final AppUserRepository appUserRepository;
+    private final CustomerRepository customerRepository;
+    private final CustomerActivationTokenRepository activationTokenRepository;
     private final AccountRepository accountRepository;
     private final PasswordEncoder passwordEncoder;
 
     public AuthPersistenceService(
             AppUserRepository appUserRepository,
+            CustomerRepository customerRepository,
+            CustomerActivationTokenRepository activationTokenRepository,
             AccountRepository accountRepository,
             PasswordEncoder passwordEncoder) {
         this.appUserRepository = appUserRepository;
+        this.customerRepository = customerRepository;
+        this.activationTokenRepository = activationTokenRepository;
         this.accountRepository = accountRepository;
         this.passwordEncoder = passwordEncoder;
     }
@@ -117,5 +129,84 @@ public class AuthPersistenceService {
         static LoginAttemptOutcome success(AppUser user, Long customerId, Integer accountCount) {
             return new LoginAttemptOutcome(true, user, customerId, accountCount);
         }
+    }
+
+    @Transactional
+    public PreparedActivationInvitation prepareActivationInvitation(
+            Long customerId,
+            String tokenHash,
+            long expiryHours) {
+        Customer customer = customerRepository.findById(customerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Customer not found with id: " + customerId));
+
+        if (!"ACTIVE".equals(customer.getStatus())) {
+            throw new ConflictException("Customer must be ACTIVE to initiate online-banking activation");
+        }
+
+        String normalizedEmail = AppUser.normalizeEmail(customer.getEmail());
+        if (normalizedEmail == null || normalizedEmail.isBlank() || !normalizedEmail.contains("@")) {
+            throw new InvalidRequestException("Customer does not have a valid email address");
+        }
+
+        AppUser user = appUserRepository.findByCustomerId(customerId).orElse(null);
+        if (user == null) {
+            if (appUserRepository.existsByEmailIgnoreCase(normalizedEmail)) {
+                throw new ConflictException("An authentication account with this email already exists");
+            }
+            user = appUserRepository.save(
+                    new AppUser(normalizedEmail, "CUSTOMER", customer, "PENDING_ACTIVATION"));
+        } else {
+            if ("ACTIVE".equals(user.getStatus())) {
+                throw new ConflictException("Customer online banking account is already active");
+            }
+            if ("DISABLED".equals(user.getStatus())) {
+                throw new ConflictException("Customer online banking account is disabled");
+            }
+            user.setEmail(normalizedEmail);
+            user.setStatus("PENDING_ACTIVATION");
+            user = appUserRepository.save(user);
+        }
+
+        OffsetDateTime now = OffsetDateTime.now();
+        activationTokenRepository.revokeActiveTokensForUser(user.getId(), now);
+
+        OffsetDateTime expiresAt = now.plusHours(expiryHours);
+        CustomerActivationToken savedToken =
+                activationTokenRepository.save(new CustomerActivationToken(user, tokenHash, expiresAt));
+
+        String fullName = (customer.getFirstName() + " " + customer.getLastName()).trim();
+        return new PreparedActivationInvitation(
+                customer.getId(),
+                user.getId(),
+                savedToken.getId(),
+                user.getEmail(),
+                fullName,
+                user.getStatus(),
+                expiresAt
+        );
+    }
+
+    @Transactional
+    public void revokeActivationTokenOnDeliveryFailure(Long tokenId) {
+        if (tokenId == null) {
+            return;
+        }
+        activationTokenRepository.findById(tokenId).ifPresent(token -> {
+            if (token.getRevokedAt() == null && token.getUsedAt() == null) {
+                token.setRevokedAt(OffsetDateTime.now());
+                activationTokenRepository.save(token);
+            }
+        });
+    }
+
+    public record PreparedActivationInvitation(
+            Long customerId,
+            Long userId,
+            Long tokenId,
+            String email,
+            String customerName,
+            String status,
+            OffsetDateTime expiresAt
+    ) {
     }
 }

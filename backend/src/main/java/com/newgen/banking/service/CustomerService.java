@@ -19,11 +19,14 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Service
 public class CustomerService {
 
     private static final int MAX_PAGE_SIZE = 100;
+    private static final String STATUS_NOT_INVITED = "NOT_INVITED";
 
     private final CustomerRepository customerRepository;
     private final AppUserRepository appUserRepository;
@@ -55,21 +58,25 @@ public class CustomerService {
         customer.setUpdatedAt(now);
 
         Customer savedCustomer = customerRepository.save(customer);
-        return CustomerResponse.fromEntity(savedCustomer);
+        return CustomerResponse.fromEntity(savedCustomer, STATUS_NOT_INVITED);
     }
 
     @Transactional(readOnly = true)
     public CustomerResponse getCustomerById(Long id) {
         Customer customer = customerRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Customer not found with id: " + id));
-        return CustomerResponse.fromEntity(customer);
+        String onlineStatus = appUserRepository.findByCustomerId(id)
+                .map(AppUser::getStatus)
+                .orElse(STATUS_NOT_INVITED);
+        return CustomerResponse.fromEntity(customer, onlineStatus);
     }
 
     @Transactional(readOnly = true)
     public List<CustomerResponse> getAllCustomers() {
-        return customerRepository.findAll()
-                .stream()
-                .map(CustomerResponse::fromEntity)
+        List<Customer> customers = customerRepository.findAll();
+        Map<Long, String> statusByCustomerId = resolveOnlineStatuses(customers);
+        return customers.stream()
+                .map(c -> CustomerResponse.fromEntity(c, statusByCustomerId.getOrDefault(c.getId(), STATUS_NOT_INVITED)))
                 .toList();
     }
 
@@ -85,9 +92,10 @@ public class CustomerService {
         String normalizedSearch = (search != null && !search.isBlank()) ? search.trim() : null;
         Pageable pageable = PageRequest.of(
                 page, size, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
-        Page<CustomerResponse> customers = customerRepository
-                .searchCustomers(normalizedSearch, pageable)
-                .map(CustomerResponse::fromEntity);
+        Page<Customer> customerPage = customerRepository.searchCustomers(normalizedSearch, pageable);
+        Map<Long, String> statusByCustomerId = resolveOnlineStatuses(customerPage.getContent());
+        Page<CustomerResponse> customers = customerPage.map(
+                c -> CustomerResponse.fromEntity(c, statusByCustomerId.getOrDefault(c.getId(), STATUS_NOT_INVITED)));
         return PagedResponse.fromPage(customers);
     }
 
@@ -123,10 +131,27 @@ public class CustomerService {
         customer.setUpdatedAt(OffsetDateTime.now());
 
         Customer updatedCustomer = customerRepository.save(customer);
-        appUserRepository.findByCustomerId(id).ifPresent(appUser -> {
-            appUser.setEmail(normalizedEmail);
-            appUserRepository.save(appUser);
-        });
-        return CustomerResponse.fromEntity(updatedCustomer);
+        String onlineStatus = appUserRepository.findByCustomerId(id)
+                .map(appUser -> {
+                    appUser.setEmail(normalizedEmail);
+                    appUserRepository.save(appUser);
+                    return appUser.getStatus();
+                })
+                .orElse(STATUS_NOT_INVITED);
+        return CustomerResponse.fromEntity(updatedCustomer, onlineStatus);
+    }
+
+    private Map<Long, String> resolveOnlineStatuses(List<Customer> customers) {
+        List<Long> ids = customers.stream().map(Customer::getId).toList();
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        return appUserRepository.findByCustomerIdIn(ids).stream()
+                .filter(u -> u.getCustomer() != null && u.getCustomer().getId() != null)
+                .collect(Collectors.toMap(
+                        u -> u.getCustomer().getId(),
+                        AppUser::getStatus,
+                        (first, second) -> first
+                ));
     }
 }

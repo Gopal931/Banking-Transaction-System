@@ -10,6 +10,8 @@ public record ActivationInvitationResponse(
         String email,
         String status,
         OffsetDateTime expiresAt,
+        boolean emailSent,
+        String message,
         String activationToken,
         String activationPath
 ) {

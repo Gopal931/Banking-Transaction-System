@@ -8,6 +8,8 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 @Repository
@@ -20,6 +22,8 @@ public interface AppUserRepository extends JpaRepository<AppUser, Long> {
     Optional<AppUser> findByEmailIgnoreCaseForUpdate(@Param("email") String email);
 
     Optional<AppUser> findByCustomerId(Long customerId);
+
+    List<AppUser> findByCustomerIdIn(Collection<Long> customerIds);
 
     boolean existsByEmailIgnoreCase(String email);
 

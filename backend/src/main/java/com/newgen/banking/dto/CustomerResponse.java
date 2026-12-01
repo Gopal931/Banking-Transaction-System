@@ -12,6 +12,7 @@ public class CustomerResponse {
     private String email;
     private String phone;
     private String status;
+    private String onlineBankingStatus;
     private OffsetDateTime createdAt;
     private OffsetDateTime updatedAt;
 
@@ -20,17 +21,28 @@ public class CustomerResponse {
 
     public CustomerResponse(Long id, String firstName, String lastName, String email,
                             String phone, String status, OffsetDateTime createdAt, OffsetDateTime updatedAt) {
+        this(id, firstName, lastName, email, phone, status, null, createdAt, updatedAt);
+    }
+
+    public CustomerResponse(Long id, String firstName, String lastName, String email,
+                            String phone, String status, String onlineBankingStatus,
+                            OffsetDateTime createdAt, OffsetDateTime updatedAt) {
         this.id = id;
         this.firstName = firstName;
         this.lastName = lastName;
         this.email = email;
         this.phone = phone;
         this.status = status;
+        this.onlineBankingStatus = onlineBankingStatus;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
     }
 
     public static CustomerResponse fromEntity(Customer customer) {
+        return fromEntity(customer, null);
+    }
+
+    public static CustomerResponse fromEntity(Customer customer, String onlineBankingStatus) {
         return new CustomerResponse(
                 customer.getId(),
                 customer.getFirstName(),
@@ -38,6 +50,7 @@ public class CustomerResponse {
                 customer.getEmail(),
                 customer.getPhone(),
                 customer.getStatus(),
+                onlineBankingStatus,
                 customer.getCreatedAt(),
                 customer.getUpdatedAt()
         );
@@ -89,6 +102,14 @@ public class CustomerResponse {
 
     public void setStatus(String status) {
         this.status = status;
+    }
+
+    public String getOnlineBankingStatus() {
+        return onlineBankingStatus;
+    }
+
+    public void setOnlineBankingStatus(String onlineBankingStatus) {
+        this.onlineBankingStatus = onlineBankingStatus;
     }
 
     public OffsetDateTime getCreatedAt() {

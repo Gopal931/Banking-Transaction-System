@@ -7,8 +7,8 @@ import com.newgen.banking.dto.AuthResponse;
 import com.newgen.banking.dto.AuthenticatedUserResponse;
 import com.newgen.banking.dto.LoginRequest;
 import com.newgen.banking.exception.ConflictException;
+import com.newgen.banking.exception.EmailDeliveryException;
 import com.newgen.banking.exception.InvalidRequestException;
-import com.newgen.banking.exception.ResourceNotFoundException;
 import com.newgen.banking.exception.UnauthorizedException;
 import com.newgen.banking.model.AppUser;
 import com.newgen.banking.model.Customer;
@@ -65,10 +65,12 @@ public class AuthService {
     private final RevokedJwtRepository revokedJwtRepository;
     private final JwtService jwtService;
     private final PasswordEncoder passwordEncoder;
+    private final EmailDeliveryService emailDeliveryService;
     private final Environment environment;
     private final long lockDurationMinutes;
     private final boolean exposeActivationToken;
     private final boolean emailDeliveryConfigured;
+    private final String frontendBaseUrl;
 
     public AuthService(
             AuthPersistenceService authPersistenceService,
@@ -79,10 +81,12 @@ public class AuthService {
             RevokedJwtRepository revokedJwtRepository,
             JwtService jwtService,
             PasswordEncoder passwordEncoder,
+            EmailDeliveryService emailDeliveryService,
             Environment environment,
             @Value("${app.auth.lock-duration-minutes:15}") long lockDurationMinutes,
-            @Value("${app.auth.expose-activation-token:true}") boolean exposeActivationToken,
-            @Value("${app.auth.email-delivery-configured:false}") boolean emailDeliveryConfigured) {
+            @Value("${app.auth.expose-activation-token:false}") boolean exposeActivationToken,
+            @Value("${app.auth.email-delivery-configured:true}") boolean emailDeliveryConfigured,
+            @Value("${app.mail.frontend-base-url:http://localhost:5173}") String frontendBaseUrl) {
         this.authPersistenceService = authPersistenceService;
         this.appUserRepository = appUserRepository;
         this.customerRepository = customerRepository;
@@ -91,10 +95,12 @@ public class AuthService {
         this.revokedJwtRepository = revokedJwtRepository;
         this.jwtService = jwtService;
         this.passwordEncoder = passwordEncoder;
+        this.emailDeliveryService = emailDeliveryService;
         this.environment = environment;
         this.lockDurationMinutes = lockDurationMinutes;
         this.exposeActivationToken = exposeActivationToken;
         this.emailDeliveryConfigured = emailDeliveryConfigured;
+        this.frontendBaseUrl = stripTrailingSlash(frontendBaseUrl);
     }
 
     public AuthResponse adminLogin(LoginRequest request) {
@@ -130,64 +136,67 @@ public class AuthService {
         );
     }
 
-    @Transactional
     public ActivationInvitationResponse createActivationInvitation(Long customerId) {
         boolean isProdProfile = Arrays.asList(environment.getActiveProfiles()).contains("prod");
         boolean allowTokenExposure = exposeActivationToken && !isProdProfile;
         if (!allowTokenExposure && !emailDeliveryConfigured) {
             throw new IllegalStateException(
-                    "Email delivery is not configured for production activation invitations");
+                    "Email delivery is not configured for activation invitations");
         }
-
-        Customer customer = customerRepository.findById(customerId)
-                .orElseThrow(() -> new ResourceNotFoundException("Customer not found with id: " + customerId));
-
-        if (!"ACTIVE".equals(customer.getStatus())) {
-            throw new ConflictException("Customer must be ACTIVE to initiate online-banking activation");
-        }
-
-        String normalizedEmail = AppUser.normalizeEmail(customer.getEmail());
-        AppUser user = appUserRepository.findByCustomerId(customerId).orElse(null);
-
-        if (user == null) {
-            if (appUserRepository.existsByEmailIgnoreCase(normalizedEmail)) {
-                throw new ConflictException("An authentication account with this email already exists");
-            }
-            user = appUserRepository.save(
-                    new AppUser(normalizedEmail, "CUSTOMER", customer, "PENDING_ACTIVATION"));
-        } else {
-            if ("ACTIVE".equals(user.getStatus())) {
-                throw new ConflictException("Customer online banking account is already active");
-            }
-            if ("DISABLED".equals(user.getStatus())) {
-                throw new ConflictException("Customer online banking account is disabled");
-            }
-            user.setEmail(normalizedEmail);
-            user.setStatus("PENDING_ACTIVATION");
-            user = appUserRepository.save(user);
-        }
-
-        OffsetDateTime now = OffsetDateTime.now();
-        activationTokenRepository.revokeActiveTokensForUser(user.getId(), now);
 
         String rawToken = generateSecureToken();
         String tokenHash = sha256Hex(rawToken);
-        OffsetDateTime expiresAt = now.plusHours(ACTIVATION_EXPIRY_HOURS);
 
-        activationTokenRepository.save(new CustomerActivationToken(user, tokenHash, expiresAt));
-        log.info("Issued customer activation invitation customerId={} userId={}", customerId, user.getId());
+        // Commit DB token issuance before performing outbound SMTP I/O so no DB locks are held
+        AuthPersistenceService.PreparedActivationInvitation prepared =
+                authPersistenceService.prepareActivationInvitation(customerId, tokenHash, ACTIVATION_EXPIRY_HOURS);
+
+        String activationPath = "/customer/activate?token=" + rawToken;
+        String activationUrl = frontendBaseUrl + activationPath;
+
+        boolean emailSent = false;
+        if (emailDeliveryConfigured) {
+            try {
+                emailDeliveryService.sendActivationEmail(
+                        prepared.email(),
+                        prepared.customerName(),
+                        activationUrl,
+                        prepared.expiresAt()
+                );
+                emailSent = true;
+            } catch (EmailDeliveryException ex) {
+                authPersistenceService.revokeActivationTokenOnDeliveryFailure(prepared.tokenId());
+                throw ex;
+            }
+        }
+
+        log.info("Issued customer activation invitation customerId={} userId={} emailSent={}",
+                prepared.customerId(), prepared.userId(), emailSent);
 
         String exposedToken = allowTokenExposure ? rawToken : null;
-        String activationPath = allowTokenExposure ? "/customer/activate?token=" + rawToken : null;
+        String exposedPath = allowTokenExposure ? activationPath : null;
+        String responseMessage = emailSent
+                ? "Activation invitation email sent to " + prepared.email()
+                : "Activation invitation generated";
 
         return new ActivationInvitationResponse(
-                customer.getId(),
-                user.getEmail(),
-                user.getStatus(),
-                expiresAt,
+                prepared.customerId(),
+                prepared.email(),
+                prepared.status(),
+                prepared.expiresAt(),
+                emailSent,
+                responseMessage,
                 exposedToken,
-                activationPath
+                exposedPath
         );
+    }
+
+    private String stripTrailingSlash(String url) {
+        if (url == null || url.isBlank()) {
+            return "http://localhost:5173";
+        }
+        String trimmed = url.trim();
+        return trimmed.endsWith("/") ? trimmed.substring(0, trimmed.length() - 1) : trimmed;
     }
 
     @Transactional(readOnly = true)
