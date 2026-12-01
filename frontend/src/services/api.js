@@ -107,4 +107,48 @@ export const logoutSession = async () => {
   return response.data;
 };
 
+/**
+ * Search and paginate customers (Admin) via GET /api/customers/search.
+ */
+export const searchCustomers = async ({ search = '', page = 0, size = 10 } = {}) => {
+  const params = { page, size };
+  if (search && search.trim()) {
+    params.search = search.trim();
+  }
+  const response = await api.get('/api/customers/search', { params });
+  return response.data;
+};
+
+/**
+ * Retrieve customer details by ID via GET /api/customers/{id}.
+ */
+export const getCustomerById = async (id) => {
+  const response = await api.get(`/api/customers/${id}`);
+  return response.data;
+};
+
+/**
+ * Create a new customer (Admin) via POST /api/customers.
+ */
+export const createCustomer = async (payload) => {
+  const response = await api.post('/api/customers', payload);
+  return response.data;
+};
+
+/**
+ * Update an existing customer (Admin) via PUT /api/customers/{id}.
+ */
+export const updateCustomer = async (id, payload) => {
+  const response = await api.put(`/api/customers/${id}`, payload);
+  return response.data;
+};
+
+/**
+ * Retrieve accounts belonging to a customer via GET /api/customers/{customerId}/accounts.
+ */
+export const getCustomerAccounts = async (customerId) => {
+  const response = await api.get(`/api/customers/${customerId}/accounts`);
+  return response.data;
+};
+
 export default api;

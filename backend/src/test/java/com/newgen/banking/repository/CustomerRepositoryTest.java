@@ -39,6 +39,25 @@ class CustomerRepositoryTest {
         }
 
         @Override
+        public Page<Customer> searchCustomers(String search, Pageable pageable) {
+            String term = search != null ? search.trim().toLowerCase() : "";
+            List<Customer> matched = store.values().stream()
+                    .filter(c -> term.isEmpty()
+                            || (c.getFirstName() != null && c.getFirstName().toLowerCase().contains(term))
+                            || (c.getLastName() != null && c.getLastName().toLowerCase().contains(term))
+                            || (c.getEmail() != null && c.getEmail().toLowerCase().contains(term))
+                            || (c.getPhone() != null && c.getPhone().toLowerCase().contains(term)))
+                    .sorted(Comparator.comparing(Customer::getId, Comparator.nullsLast(Comparator.reverseOrder())))
+                    .toList();
+            int start = (int) pageable.getOffset();
+            if (start >= matched.size()) {
+                return new org.springframework.data.domain.PageImpl<>(Collections.emptyList(), pageable, matched.size());
+            }
+            int end = Math.min(start + pageable.getPageSize(), matched.size());
+            return new org.springframework.data.domain.PageImpl<>(matched.subList(start, end), pageable, matched.size());
+        }
+
+        @Override
         public <S extends Customer> S save(S entity) {
             if (entity.getId() == null) {
                 entity.setId(++idSequence);

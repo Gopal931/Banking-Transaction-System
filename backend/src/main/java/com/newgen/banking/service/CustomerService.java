@@ -2,12 +2,18 @@ package com.newgen.banking.service;
 
 import com.newgen.banking.dto.CustomerRequest;
 import com.newgen.banking.dto.CustomerResponse;
+import com.newgen.banking.dto.PagedResponse;
 import com.newgen.banking.exception.DuplicateEmailException;
+import com.newgen.banking.exception.InvalidRequestException;
 import com.newgen.banking.exception.ResourceNotFoundException;
 import com.newgen.banking.model.AppUser;
 import com.newgen.banking.model.Customer;
 import com.newgen.banking.repository.AppUserRepository;
 import com.newgen.banking.repository.CustomerRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -16,6 +22,8 @@ import java.util.List;
 
 @Service
 public class CustomerService {
+
+    private static final int MAX_PAGE_SIZE = 100;
 
     private final CustomerRepository customerRepository;
     private final AppUserRepository appUserRepository;
@@ -31,6 +39,9 @@ public class CustomerService {
 
         if (customerRepository.findByEmail(normalizedEmail).isPresent()) {
             throw new DuplicateEmailException("A customer with email '" + normalizedEmail + "' already exists");
+        }
+        if (appUserRepository.existsByEmailIgnoreCase(normalizedEmail)) {
+            throw new DuplicateEmailException("A user with email '" + normalizedEmail + "' already exists");
         }
 
         OffsetDateTime now = OffsetDateTime.now();
@@ -60,6 +71,24 @@ public class CustomerService {
                 .stream()
                 .map(CustomerResponse::fromEntity)
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public PagedResponse<CustomerResponse> searchCustomers(String search, int page, int size) {
+        if (page < 0) {
+            throw new InvalidRequestException("Page number must be zero or positive");
+        }
+        if (size < 1 || size > MAX_PAGE_SIZE) {
+            throw new InvalidRequestException("Page size must be between 1 and " + MAX_PAGE_SIZE);
+        }
+
+        String normalizedSearch = (search != null && !search.isBlank()) ? search.trim() : null;
+        Pageable pageable = PageRequest.of(
+                page, size, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
+        Page<CustomerResponse> customers = customerRepository
+                .searchCustomers(normalizedSearch, pageable)
+                .map(CustomerResponse::fromEntity);
+        return PagedResponse.fromPage(customers);
     }
 
     /**

@@ -347,6 +347,19 @@ class CustomerControllerTest {
                 .andExpect(jsonPath("$.message").value("Customer not found with id: 99999"));
     }
 
+    @Test
+    @DisplayName("18. Search customers returns paginated results filtered by search term")
+    void testSearchCustomersPaginated() throws Exception {
+        inMemoryRepo.save(new Customer("Bruce", "Wayne", "bruce@wayne.com", "+1-555-0199", "ACTIVE"));
+
+        mockMvc.perform(get("/api/customers/search?search=wayne&page=0&size=10")
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].email").value("bruce@wayne.com"))
+                .andExpect(jsonPath("$.totalElements").value(1));
+    }
+
     static class InMemoryCustomerRepository implements CustomerRepository {
         private final Map<Long, Customer> store = new ConcurrentHashMap<>();
         private long idSequence = 1L;
@@ -360,6 +373,25 @@ class CustomerControllerTest {
         @Override
         public Optional<Customer> findByEmail(String email) {
             return store.values().stream().filter(c -> email.equals(c.getEmail())).findFirst();
+        }
+
+        @Override
+        public Page<Customer> searchCustomers(String search, Pageable pageable) {
+            String term = search != null ? search.trim().toLowerCase() : "";
+            List<Customer> matched = store.values().stream()
+                    .filter(c -> term.isEmpty()
+                            || (c.getFirstName() != null && c.getFirstName().toLowerCase().contains(term))
+                            || (c.getLastName() != null && c.getLastName().toLowerCase().contains(term))
+                            || (c.getEmail() != null && c.getEmail().toLowerCase().contains(term))
+                            || (c.getPhone() != null && c.getPhone().toLowerCase().contains(term)))
+                    .sorted(Comparator.comparing(Customer::getId, Comparator.nullsLast(Comparator.reverseOrder())))
+                    .toList();
+            int start = (int) pageable.getOffset();
+            if (start >= matched.size()) {
+                return new org.springframework.data.domain.PageImpl<>(Collections.emptyList(), pageable, matched.size());
+            }
+            int end = Math.min(start + pageable.getPageSize(), matched.size());
+            return new org.springframework.data.domain.PageImpl<>(matched.subList(start, end), pageable, matched.size());
         }
 
         @Override

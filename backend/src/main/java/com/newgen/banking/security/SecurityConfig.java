@@ -66,13 +66,15 @@ public class SecurityConfig {
                         // Admin-only customer and account administration
                         .requestMatchers(HttpMethod.POST, "/api/customers").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/customers").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/customers/search").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/customers/*").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/accounts").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PATCH, "/api/accounts/*/status").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/accounts/number/*").hasRole("ADMIN")
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
 
-                        // Customer and Admin banking endpoints (ownership enforced in Step 8.2.4)
+                        // Customer self-service and owned banking endpoints
+                        .requestMatchers(HttpMethod.GET, "/api/customers/me/accounts").hasRole("CUSTOMER")
                         .requestMatchers(HttpMethod.GET, "/api/customers/*").hasAnyRole("ADMIN", "CUSTOMER")
                         .requestMatchers(HttpMethod.GET, "/api/customers/*/accounts").hasAnyRole("ADMIN", "CUSTOMER")
                         .requestMatchers(HttpMethod.GET, "/api/accounts/*").hasAnyRole("ADMIN", "CUSTOMER")

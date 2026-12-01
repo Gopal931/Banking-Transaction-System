@@ -9,6 +9,7 @@ import com.newgen.banking.service.TransactionService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -32,6 +33,7 @@ public class TransactionController {
     }
 
     @PostMapping("/deposit")
+    @PreAuthorize("@ownershipService.canAccessAccount(#request.accountId, authentication)")
     public ResponseEntity<TransactionResponse> deposit(
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody DepositRequest request) {
@@ -42,6 +44,7 @@ public class TransactionController {
     }
 
     @PostMapping("/withdraw")
+    @PreAuthorize("@ownershipService.canAccessAccount(#request.accountId, authentication)")
     public ResponseEntity<TransactionResponse> withdraw(
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody WithdrawRequest request) {
@@ -52,6 +55,7 @@ public class TransactionController {
     }
 
     @PostMapping("/transfer")
+    @PreAuthorize("@ownershipService.canAccessAccount(#request.sourceAccountId, authentication)")
     public ResponseEntity<TransactionResponse> transfer(
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody TransferRequest request) {
@@ -62,11 +66,13 @@ public class TransactionController {
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("@ownershipService.canAccessTransactionById(#id, authentication)")
     public ResponseEntity<TransactionResponse> getTransactionById(@PathVariable Long id) {
         return ResponseEntity.ok(transactionService.getTransactionById(id));
     }
 
     @GetMapping("/reference/{reference}")
+    @PreAuthorize("@ownershipService.canAccessTransactionByReference(#reference, authentication)")
     public ResponseEntity<TransactionResponse> getTransactionByReference(@PathVariable String reference) {
         return ResponseEntity.ok(transactionService.getTransactionByReference(reference));
     }

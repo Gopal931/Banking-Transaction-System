@@ -5,6 +5,7 @@ import CustomerLoginPage from '../pages/auth/CustomerLoginPage';
 import AdminLoginPage from '../pages/auth/AdminLoginPage';
 import CustomerDashboard from '../pages/customer/CustomerDashboard';
 import AdminDashboard from '../pages/admin/AdminDashboard';
+import AdminCustomersPage from '../pages/admin/AdminCustomersPage';
 import PlaceholderPage from '../components/PlaceholderPage';
 import ProtectedAdminRoute from '../components/ProtectedAdminRoute';
 
@@ -72,16 +73,7 @@ export default function AppRoutes() {
         <Route path="/admin" element={<AdminLayout />}>
           <Route index element={<Navigate to="/admin/dashboard" replace />} />
           <Route path="dashboard" element={<AdminDashboard />} />
-          <Route
-            path="customers"
-            element={
-              <PlaceholderPage
-                title="Customer Management"
-                description="Directory of all banking clients, KYC verification, and account onboarding."
-                backUrl="/admin/dashboard"
-              />
-            }
-          />
+          <Route path="customers" element={<AdminCustomersPage />} />
           <Route
             path="accounts"
             element={

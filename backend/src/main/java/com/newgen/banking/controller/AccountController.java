@@ -10,6 +10,7 @@ import com.newgen.banking.service.TransactionService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -33,22 +34,26 @@ public class AccountController {
     }
 
     @PostMapping
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<AccountResponse> createAccount(@Valid @RequestBody AccountRequest request) {
         AccountResponse response = accountService.createAccount(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("@ownershipService.canAccessAccount(#id, authentication)")
     public ResponseEntity<AccountResponse> getAccountById(@PathVariable Long id) {
         return ResponseEntity.ok(accountService.getAccountById(id));
     }
 
     @GetMapping("/number/{accountNumber}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<AccountResponse> getAccountByNumber(@PathVariable String accountNumber) {
         return ResponseEntity.ok(accountService.getAccountByAccountNumber(accountNumber));
     }
 
     @GetMapping("/{id}/validate")
+    @PreAuthorize("@ownershipService.canAccessAccount(#id, #customerId, authentication)")
     public ResponseEntity<AccountResponse> validateAccount(
             @PathVariable Long id,
             @RequestParam(required = false) Long customerId) {
@@ -56,6 +61,7 @@ public class AccountController {
     }
 
     @PatchMapping("/{id}/status")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<AccountResponse> updateAccountStatus(
             @PathVariable Long id,
             @Valid @RequestBody AccountStatusUpdateRequest request) {
@@ -63,6 +69,7 @@ public class AccountController {
     }
 
     @GetMapping("/{accountId}/transactions")
+    @PreAuthorize("@ownershipService.canAccessAccount(#accountId, authentication)")
     public ResponseEntity<PagedResponse<TransactionResponse>> getAccountTransactions(
             @PathVariable Long accountId,
             @RequestParam(defaultValue = "0") int page,
