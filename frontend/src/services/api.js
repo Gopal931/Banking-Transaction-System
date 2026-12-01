@@ -264,6 +264,30 @@ export const transferFunds = async (
 };
 
 /**
+ * Search and paginate all transactions (Admin) via GET /api/transactions.
+ */
+export const searchAdminTransactions = async ({
+  search = '',
+  transactionType = '',
+  status = '',
+  startDate = '',
+  endDate = '',
+  page = 0,
+  size = 10,
+  sortBy = 'createdAt',
+  sortDir = 'desc',
+} = {}) => {
+  const params = { page, size, sortBy, sortDir };
+  if (search && search.trim()) params.search = search.trim();
+  if (transactionType) params.transactionType = transactionType;
+  if (status) params.status = status;
+  if (startDate) params.startDate = startDate;
+  if (endDate) params.endDate = endDate;
+  const response = await api.get('/api/transactions', { params });
+  return response.data;
+};
+
+/**
  * Search and paginate all accounts (Admin) via GET /api/accounts.
  */
 export const searchAccounts = async ({

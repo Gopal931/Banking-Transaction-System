@@ -43,6 +43,8 @@ public class TransactionService {
     private static final Logger log = LoggerFactory.getLogger(TransactionService.class);
     private static final int MAX_PAGE_SIZE = 100;
     private static final Set<String> SUPPORTED_TYPES = Set.of("DEPOSIT", "WITHDRAWAL", "TRANSFER");
+    private static final Set<String> SUPPORTED_STATUSES = Set.of("PENDING", "SUCCESS", "FAILED", "REVERSED");
+    private static final Set<String> ALLOWED_SORT_FIELDS = Set.of("createdAt", "amount", "id", "transactionType", "status");
     private static final OffsetDateTime FILTER_MIN_TIME = OffsetDateTime.of(1970, 1, 1, 0, 0, 0, 0, ZoneOffset.UTC);
     private static final OffsetDateTime FILTER_MAX_TIME = OffsetDateTime.of(9999, 12, 31, 23, 59, 59, 0, ZoneOffset.UTC);
     private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.BASIC_ISO_DATE;
@@ -279,6 +281,87 @@ public class TransactionService {
                 : bankTransactionRepository.findByAccountIdWithFilters(
                         accountId, normalizedType, startDateTime, endDateTime, pageable)
                         .map(TransactionResponse::fromEntity);
+
+        return PagedResponse.fromPage(transactions);
+    }
+
+    /**
+     * Admin search across all banking transactions with server-side filtering, sorting, and pagination.
+     */
+    @Transactional(readOnly = true)
+    public PagedResponse<TransactionResponse> searchAllTransactions(
+            String search,
+            String transactionType,
+            String status,
+            LocalDate startDate,
+            LocalDate endDate,
+            int page,
+            int size,
+            String sortBy,
+            String sortDir) {
+        if (page < 0) {
+            throw new InvalidRequestException("Page number must be zero or positive");
+        }
+        if (size < 1 || size > MAX_PAGE_SIZE) {
+            throw new InvalidRequestException("Page size must be between 1 and " + MAX_PAGE_SIZE);
+        }
+
+        String normalizedSearch = (search != null && !search.isBlank()) ? search.trim() : null;
+        String normalizedType = (transactionType != null && !transactionType.isBlank())
+                ? transactionType.trim().toUpperCase()
+                : null;
+        if (normalizedType != null && !SUPPORTED_TYPES.contains(normalizedType)) {
+            throw new InvalidRequestException(
+                    "Unsupported transaction type '" + transactionType +
+                            "'. Supported types: DEPOSIT, WITHDRAWAL, TRANSFER");
+        }
+
+        String normalizedStatus = (status != null && !status.isBlank())
+                ? status.trim().toUpperCase()
+                : null;
+        if (normalizedStatus != null && !SUPPORTED_STATUSES.contains(normalizedStatus)) {
+            throw new InvalidRequestException(
+                    "Unsupported transaction status '" + status +
+                            "'. Supported statuses: PENDING, SUCCESS, FAILED, REVERSED");
+        }
+
+        if (startDate != null && endDate != null && startDate.isAfter(endDate)) {
+            throw new InvalidRequestException("startDate must not be after endDate");
+        }
+
+        String normalizedSortBy = (sortBy != null && !sortBy.isBlank()) ? sortBy.trim() : "createdAt";
+        if (!ALLOWED_SORT_FIELDS.contains(normalizedSortBy)) {
+            throw new InvalidRequestException(
+                    "Unsupported sort field '" + sortBy +
+                            "'. Supported fields: createdAt, amount, id, transactionType, status");
+        }
+
+        String normalizedSortDir = (sortDir != null && !sortDir.isBlank()) ? sortDir.trim().toLowerCase() : "desc";
+        if (!"asc".equals(normalizedSortDir) && !"desc".equals(normalizedSortDir)) {
+            throw new InvalidRequestException("sortDir must be 'asc' or 'desc'");
+        }
+
+        Sort.Direction direction = "asc".equals(normalizedSortDir) ? Sort.Direction.ASC : Sort.Direction.DESC;
+        Sort sort = "id".equals(normalizedSortBy)
+                ? Sort.by(new Sort.Order(direction, "id"))
+                : Sort.by(new Sort.Order(direction, normalizedSortBy), Sort.Order.desc("id"));
+
+        OffsetDateTime startDateTime = startDate != null
+                ? startDate.atStartOfDay().atOffset(ZoneOffset.UTC)
+                : FILTER_MIN_TIME;
+        OffsetDateTime endDateTime = endDate != null
+                ? endDate.plusDays(1).atStartOfDay().atOffset(ZoneOffset.UTC)
+                : FILTER_MAX_TIME;
+
+        Pageable pageable = PageRequest.of(page, size, sort);
+        Page<TransactionResponse> transactions = bankTransactionRepository.searchTransactions(
+                        normalizedSearch,
+                        normalizedType,
+                        normalizedStatus,
+                        startDateTime,
+                        endDateTime,
+                        pageable)
+                .map(TransactionResponse::fromEntityWithDetails);
 
         return PagedResponse.fromPage(transactions);
     }

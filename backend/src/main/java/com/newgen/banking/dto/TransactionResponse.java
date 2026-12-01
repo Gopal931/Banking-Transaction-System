@@ -15,6 +15,10 @@ public class TransactionResponse {
     private String transactionReference;
     private Long sourceAccountId;
     private Long targetAccountId;
+    private String sourceAccountNumber;
+    private String targetAccountNumber;
+    private String sourceCustomerName;
+    private String targetCustomerName;
     private String transactionType;
     private BigDecimal amount;
     private String currency;
@@ -62,6 +66,29 @@ public class TransactionResponse {
         );
     }
 
+    public static TransactionResponse fromEntityWithDetails(BankTransaction tx) {
+        TransactionResponse response = fromEntity(tx, null);
+        if (tx.getSourceAccount() != null) {
+            response.setSourceAccountNumber(tx.getSourceAccount().getAccountNumber());
+            response.setSourceCustomerName(formatCustomerName(tx.getSourceAccount().getCustomer()));
+        }
+        if (tx.getTargetAccount() != null) {
+            response.setTargetAccountNumber(tx.getTargetAccount().getAccountNumber());
+            response.setTargetCustomerName(formatCustomerName(tx.getTargetAccount().getCustomer()));
+        }
+        return response;
+    }
+
+    private static String formatCustomerName(com.newgen.banking.model.Customer customer) {
+        if (customer == null) {
+            return null;
+        }
+        String first = customer.getFirstName() != null ? customer.getFirstName().trim() : "";
+        String last = customer.getLastName() != null ? customer.getLastName().trim() : "";
+        String combined = (first + " " + last).trim();
+        return combined.isEmpty() ? null : combined;
+    }
+
     public Long getId() {
         return id;
     }
@@ -92,6 +119,38 @@ public class TransactionResponse {
 
     public void setTargetAccountId(Long targetAccountId) {
         this.targetAccountId = targetAccountId;
+    }
+
+    public String getSourceAccountNumber() {
+        return sourceAccountNumber;
+    }
+
+    public void setSourceAccountNumber(String sourceAccountNumber) {
+        this.sourceAccountNumber = sourceAccountNumber;
+    }
+
+    public String getTargetAccountNumber() {
+        return targetAccountNumber;
+    }
+
+    public void setTargetAccountNumber(String targetAccountNumber) {
+        this.targetAccountNumber = targetAccountNumber;
+    }
+
+    public String getSourceCustomerName() {
+        return sourceCustomerName;
+    }
+
+    public void setSourceCustomerName(String sourceCustomerName) {
+        this.sourceCustomerName = sourceCustomerName;
+    }
+
+    public String getTargetCustomerName() {
+        return targetCustomerName;
+    }
+
+    public void setTargetCustomerName(String targetCustomerName) {
+        this.targetCustomerName = targetCustomerName;
     }
 
     public String getTransactionType() {

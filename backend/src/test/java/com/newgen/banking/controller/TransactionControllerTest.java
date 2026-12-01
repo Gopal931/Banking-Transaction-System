@@ -646,6 +646,58 @@ class TransactionControllerTest {
                 .andExpect(status().isConflict());
     }
 
+    @Test
+    @DisplayName("GET /api/transactions supports search, type/status/date filters, sorting, pagination, and empty results")
+    void testAdminSearchTransactions() throws Exception {
+        mockMvc.perform(post("/api/transactions/deposit")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"accountId": %d, "amount": 150.00, "description": "Admin search deposit"}
+                                """.formatted(activeAccount.getId())))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(post("/api/transactions/transfer")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"sourceAccountId": %d, "targetAccountId": %d, "amount": 50.00, "description": "Admin search transfer"}
+                                """.formatted(activeAccount.getId(), targetActiveAccount.getId())))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(get("/api/transactions?page=0&size=10&sortBy=amount&sortDir=asc"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(2))
+                .andExpect(jsonPath("$.content[0].amount").value(50.00))
+                .andExpect(jsonPath("$.content[1].amount").value(150.00));
+
+        mockMvc.perform(get("/api/transactions?transactionType=TRANSFER&status=SUCCESS&search=" + targetActiveAccount.getAccountNumber()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].transactionType").value("TRANSFER"))
+                .andExpect(jsonPath("$.content[0].sourceAccountNumber").value(activeAccount.getAccountNumber()))
+                .andExpect(jsonPath("$.content[0].targetAccountNumber").value(targetActiveAccount.getAccountNumber()));
+
+        mockMvc.perform(get("/api/transactions?search=NONEXISTENT-REF-9999"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(0))
+                .andExpect(jsonPath("$.content").isEmpty());
+    }
+
+    @Test
+    @DisplayName("GET /api/transactions rejects invalid date range, status, and sort parameters with 400")
+    void testAdminSearchTransactionsValidation() throws Exception {
+        mockMvc.perform(get("/api/transactions?startDate=2026-12-10&endDate=2026-12-01"))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(get("/api/transactions?status=INVALID_STATUS"))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(get("/api/transactions?sortBy=unknownField"))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(get("/api/transactions?sortDir=sideways"))
+                .andExpect(status().isBadRequest());
+    }
+
     static class InMemoryBankTransactionRepository implements BankTransactionRepository {
         private final Map<Long, BankTransaction> store = new ConcurrentHashMap<>();
         private long idSequence = 0L;
@@ -745,6 +797,57 @@ class TransactionControllerTest {
                     .sorted(Comparator.comparing(BankTransaction::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder()))
                             .thenComparing(BankTransaction::getId, Comparator.nullsLast(Comparator.reverseOrder())))
                     .toList();
+            int start = (int) pageable.getOffset();
+            if (start >= filtered.size()) {
+                return new org.springframework.data.domain.PageImpl<>(Collections.emptyList(), pageable, filtered.size());
+            }
+            int end = Math.min(start + pageable.getPageSize(), filtered.size());
+            return new org.springframework.data.domain.PageImpl<>(filtered.subList(start, end), pageable, filtered.size());
+        }
+
+        @Override
+        public Page<BankTransaction> searchTransactions(
+                String search,
+                String transactionType,
+                String status,
+                java.time.OffsetDateTime startDateTime,
+                java.time.OffsetDateTime endDateTime,
+                Pageable pageable) {
+            String q = (search != null && !search.isBlank()) ? search.trim().toLowerCase() : null;
+            Comparator<BankTransaction> comparator = Comparator.comparing(
+                    BankTransaction::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder()));
+            Sort.Order primaryOrder = pageable.getSort().stream().findFirst().orElse(null);
+            if (primaryOrder != null) {
+                Comparator<BankTransaction> base = switch (primaryOrder.getProperty()) {
+                    case "amount" -> Comparator.comparing(BankTransaction::getAmount, Comparator.nullsLast(Comparator.naturalOrder()));
+                    case "id" -> Comparator.comparing(BankTransaction::getId, Comparator.nullsLast(Comparator.naturalOrder()));
+                    case "transactionType" -> Comparator.comparing(BankTransaction::getTransactionType, Comparator.nullsLast(String::compareTo));
+                    case "status" -> Comparator.comparing(BankTransaction::getStatus, Comparator.nullsLast(String::compareTo));
+                    default -> Comparator.comparing(BankTransaction::getCreatedAt, Comparator.nullsLast(Comparator.naturalOrder()));
+                };
+                comparator = primaryOrder.isAscending() ? base : base.reversed();
+            }
+            comparator = comparator.thenComparing(BankTransaction::getId, Comparator.nullsLast(Comparator.reverseOrder()));
+
+            List<BankTransaction> filtered = store.values().stream()
+                    .filter(t -> transactionType == null || transactionType.isBlank() || transactionType.equals(t.getTransactionType()))
+                    .filter(t -> status == null || status.isBlank() || status.equals(t.getStatus()))
+                    .filter(t -> t.getCreatedAt() != null
+                            && !t.getCreatedAt().isBefore(startDateTime)
+                            && t.getCreatedAt().isBefore(endDateTime))
+                    .filter(t -> {
+                        if (q == null) return true;
+                        if (t.getTransactionReference() != null && t.getTransactionReference().toLowerCase().contains(q)) return true;
+                        if (t.getId() != null && String.valueOf(t.getId()).equals(q)) return true;
+                        if (t.getSourceAccount() != null && t.getSourceAccount().getAccountNumber() != null
+                                && t.getSourceAccount().getAccountNumber().toLowerCase().contains(q)) return true;
+                        if (t.getTargetAccount() != null && t.getTargetAccount().getAccountNumber() != null
+                                && t.getTargetAccount().getAccountNumber().toLowerCase().contains(q)) return true;
+                        return false;
+                    })
+                    .sorted(comparator)
+                    .toList();
+
             int start = (int) pageable.getOffset();
             if (start >= filtered.size()) {
                 return new org.springframework.data.domain.PageImpl<>(Collections.emptyList(), pageable, filtered.size());

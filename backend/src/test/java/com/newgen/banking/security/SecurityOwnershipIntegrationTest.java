@@ -391,4 +391,27 @@ class SecurityOwnershipIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(txB.getId()));
     }
+
+    @Test
+    @DisplayName("Admin can search all transactions while customer and unauthenticated callers are rejected")
+    void testAdminTransactionSearchAccessAndCustomerRejection() throws Exception {
+        mockMvc.perform(get("/api/transactions"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/api/transactions")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerAToken))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/transactions?search=" + txB.getTransactionReference() + "&transactionType=DEPOSIT&status=SUCCESS")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(txB.getId()))
+                .andExpect(jsonPath("$.content[0].targetAccountNumber").value(accountB.getAccountNumber()))
+                .andExpect(jsonPath("$.content[0].targetCustomerName").value("Bob Other"));
+
+        mockMvc.perform(get("/api/transactions?startDate=2026-12-10&endDate=2026-12-01")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isBadRequest());
+    }
 }

@@ -39,4 +39,66 @@ public interface BankTransactionRepository extends JpaRepository<BankTransaction
             @Param("startDateTime") OffsetDateTime startDateTime,
             @Param("endDateTime") OffsetDateTime endDateTime,
             Pageable pageable);
+
+    @Query(
+            value = """
+                    SELECT t FROM BankTransaction t
+                    LEFT JOIN FETCH t.sourceAccount sa
+                    LEFT JOIN FETCH sa.customer sc
+                    LEFT JOIN FETCH t.targetAccount ta
+                    LEFT JOIN FETCH ta.customer tc
+                    WHERE (:transactionType IS NULL OR :transactionType = '' OR t.transactionType = :transactionType)
+                      AND (:status IS NULL OR :status = '' OR t.status = :status)
+                      AND t.createdAt >= :startDateTime
+                      AND t.createdAt < :endDateTime
+                      AND (:search IS NULL OR :search = ''
+                           OR LOWER(t.transactionReference) LIKE LOWER(CONCAT('%', :search, '%'))
+                           OR CAST(t.id AS string) = :search
+                           OR (sa IS NOT NULL AND LOWER(sa.accountNumber) LIKE LOWER(CONCAT('%', :search, '%')))
+                           OR (ta IS NOT NULL AND LOWER(ta.accountNumber) LIKE LOWER(CONCAT('%', :search, '%')))
+                           OR (sc IS NOT NULL AND (
+                                LOWER(sc.firstName) LIKE LOWER(CONCAT('%', :search, '%'))
+                                OR LOWER(sc.lastName) LIKE LOWER(CONCAT('%', :search, '%'))
+                                OR LOWER(sc.email) LIKE LOWER(CONCAT('%', :search, '%'))
+                           ))
+                           OR (tc IS NOT NULL AND (
+                                LOWER(tc.firstName) LIKE LOWER(CONCAT('%', :search, '%'))
+                                OR LOWER(tc.lastName) LIKE LOWER(CONCAT('%', :search, '%'))
+                                OR LOWER(tc.email) LIKE LOWER(CONCAT('%', :search, '%'))
+                           )))
+                    """,
+            countQuery = """
+                    SELECT COUNT(t) FROM BankTransaction t
+                    LEFT JOIN t.sourceAccount sa
+                    LEFT JOIN sa.customer sc
+                    LEFT JOIN t.targetAccount ta
+                    LEFT JOIN ta.customer tc
+                    WHERE (:transactionType IS NULL OR :transactionType = '' OR t.transactionType = :transactionType)
+                      AND (:status IS NULL OR :status = '' OR t.status = :status)
+                      AND t.createdAt >= :startDateTime
+                      AND t.createdAt < :endDateTime
+                      AND (:search IS NULL OR :search = ''
+                           OR LOWER(t.transactionReference) LIKE LOWER(CONCAT('%', :search, '%'))
+                           OR CAST(t.id AS string) = :search
+                           OR (sa IS NOT NULL AND LOWER(sa.accountNumber) LIKE LOWER(CONCAT('%', :search, '%')))
+                           OR (ta IS NOT NULL AND LOWER(ta.accountNumber) LIKE LOWER(CONCAT('%', :search, '%')))
+                           OR (sc IS NOT NULL AND (
+                                LOWER(sc.firstName) LIKE LOWER(CONCAT('%', :search, '%'))
+                                OR LOWER(sc.lastName) LIKE LOWER(CONCAT('%', :search, '%'))
+                                OR LOWER(sc.email) LIKE LOWER(CONCAT('%', :search, '%'))
+                           ))
+                           OR (tc IS NOT NULL AND (
+                                LOWER(tc.firstName) LIKE LOWER(CONCAT('%', :search, '%'))
+                                OR LOWER(tc.lastName) LIKE LOWER(CONCAT('%', :search, '%'))
+                                OR LOWER(tc.email) LIKE LOWER(CONCAT('%', :search, '%'))
+                           )))
+                    """
+    )
+    Page<BankTransaction> searchTransactions(
+            @Param("search") String search,
+            @Param("transactionType") String transactionType,
+            @Param("status") String status,
+            @Param("startDateTime") OffsetDateTime startDateTime,
+            @Param("endDateTime") OffsetDateTime endDateTime,
+            Pageable pageable);
 }

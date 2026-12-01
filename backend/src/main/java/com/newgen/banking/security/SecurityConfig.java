@@ -72,6 +72,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/accounts").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PATCH, "/api/accounts/*/status").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/accounts/number/*").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/transactions").hasRole("ADMIN")
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
 
                         // Customer self-service and owned banking endpoints
