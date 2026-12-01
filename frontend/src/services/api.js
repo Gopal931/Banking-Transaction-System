@@ -162,4 +162,22 @@ export const sendCustomerActivationInvitation = async (customerId) => {
   return response.data;
 };
 
+/**
+ * Validate a customer activation token via GET /api/auth/activation/validate.
+ */
+export const validateActivationToken = async (token) => {
+  const response = await api.get('/api/auth/activation/validate', {
+    params: { token },
+  });
+  return response.data;
+};
+
+/**
+ * Complete customer activation and set password via POST /api/auth/activate.
+ */
+export const activateCustomerAccount = async ({ token, password }) => {
+  const response = await api.post('/api/auth/activate', { token, password });
+  return response.data;
+};
+
 export default api;

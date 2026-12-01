@@ -397,4 +397,25 @@ class AuthServiceTest {
                 .isInstanceOf(EmailDeliveryException.class);
         assertThat(issuedToken.getRevokedAt()).isNotNull();
     }
+
+    @Test
+    @DisplayName("8. Validation and activation reject blank, unknown, and revoked tokens")
+    void testBlankUnknownAndRevokedActivationTokensRejected() {
+        assertThat(authService.validateActivationToken("   ").valid()).isFalse();
+
+        when(activationTokenRepository.findByTokenHash(any())).thenReturn(Optional.empty());
+        assertThat(authService.validateActivationToken("unknown-token").valid()).isFalse();
+
+        CustomerActivationToken revokedToken = new CustomerActivationToken();
+        revokedToken.setExpiresAt(OffsetDateTime.now().plusHours(12));
+        revokedToken.setRevokedAt(OffsetDateTime.now().minusMinutes(1));
+        when(activationTokenRepository.findByTokenHash(any())).thenReturn(Optional.of(revokedToken));
+        assertThat(authService.validateActivationToken("revoked-token").valid()).isFalse();
+
+        when(activationTokenRepository.findByTokenHashForUpdate(any())).thenReturn(Optional.of(revokedToken));
+        assertThatThrownBy(() -> authService.activateAccount(
+                new ActivateAccountRequest("revoked-token", "Strong@123")))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessage("Invalid or expired activation token");
+    }
 }

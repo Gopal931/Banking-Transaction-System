@@ -2,6 +2,7 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import CustomerLayout from '../layouts/CustomerLayout';
 import AdminLayout from '../layouts/AdminLayout';
 import CustomerLoginPage from '../pages/auth/CustomerLoginPage';
+import CustomerActivatePage from '../pages/auth/CustomerActivatePage';
 import AdminLoginPage from '../pages/auth/AdminLoginPage';
 import CustomerDashboard from '../pages/customer/CustomerDashboard';
 import AdminDashboard from '../pages/admin/AdminDashboard';
@@ -20,6 +21,7 @@ export default function AppRoutes() {
 
       {/* Authentication Routes */}
       <Route path="/customer/login" element={<CustomerLoginPage />} />
+      <Route path="/customer/activate" element={<CustomerActivatePage />} />
       <Route path="/admin/login" element={<AdminLoginPage />} />
 
       {/* Customer Portal Nested Routes */}
