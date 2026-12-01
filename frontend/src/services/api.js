@@ -208,4 +208,46 @@ export const getAccountTransactions = async (accountId, { page = 0, size = 10 } 
   return response.data;
 };
 
+/**
+ * Search and paginate all accounts (Admin) via GET /api/accounts.
+ */
+export const searchAccounts = async ({
+  search = '',
+  accountType = '',
+  status = '',
+  page = 0,
+  size = 10,
+} = {}) => {
+  const params = { page, size };
+  if (search && search.trim()) params.search = search.trim();
+  if (accountType) params.accountType = accountType;
+  if (status) params.status = status;
+  const response = await api.get('/api/accounts', { params });
+  return response.data;
+};
+
+/**
+ * Create a new bank account (Admin) via POST /api/accounts.
+ */
+export const createAccount = async (payload) => {
+  const response = await api.post('/api/accounts', payload);
+  return response.data;
+};
+
+/**
+ * Retrieve account details by ID via GET /api/accounts/{id}.
+ */
+export const getAccountById = async (id) => {
+  const response = await api.get(`/api/accounts/${id}`);
+  return response.data;
+};
+
+/**
+ * Update account status (Admin) via PATCH /api/accounts/{id}/status.
+ */
+export const updateAccountStatus = async (id, status) => {
+  const response = await api.patch(`/api/accounts/${id}/status`, { status });
+  return response.data;
+};
+
 export default api;

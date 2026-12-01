@@ -11,6 +11,7 @@ import CustomerTransferPage from '../pages/customer/CustomerTransferPage';
 import CustomerProfilePage from '../pages/customer/CustomerProfilePage';
 import AdminDashboard from '../pages/admin/AdminDashboard';
 import AdminCustomersPage from '../pages/admin/AdminCustomersPage';
+import AdminAccountsPage from '../pages/admin/AdminAccountsPage';
 import PlaceholderPage from '../components/PlaceholderPage';
 import ProtectedAdminRoute from '../components/ProtectedAdminRoute';
 import ProtectedCustomerRoute from '../components/ProtectedCustomerRoute';
@@ -47,16 +48,7 @@ export default function AppRoutes() {
           <Route index element={<Navigate to="/admin/dashboard" replace />} />
           <Route path="dashboard" element={<AdminDashboard />} />
           <Route path="customers" element={<AdminCustomersPage />} />
-          <Route
-            path="accounts"
-            element={
-              <PlaceholderPage
-                title="Accounts Registry"
-                description="System-wide account directory, balance adjustments, freeze, and close controls."
-                backUrl="/admin/dashboard"
-              />
-            }
-          />
+          <Route path="accounts" element={<AdminAccountsPage />} />
           <Route
             path="transactions"
             element={
