@@ -1,14 +1,19 @@
 package com.newgen.banking.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.newgen.banking.model.Account;
+import com.newgen.banking.model.Customer;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 
+@JsonInclude(JsonInclude.Include.NON_NULL)
 public class AccountResponse {
 
     private Long id;
     private Long customerId;
+    private String customerName;
+    private String customerEmail;
     private String accountNumber;
     private String accountType;
     private BigDecimal balance;
@@ -23,8 +28,16 @@ public class AccountResponse {
     public AccountResponse(Long id, Long customerId, String accountNumber, String accountType,
                            BigDecimal balance, String currency, String status,
                            OffsetDateTime createdAt, OffsetDateTime updatedAt) {
+        this(id, customerId, null, null, accountNumber, accountType, balance, currency, status, createdAt, updatedAt);
+    }
+
+    public AccountResponse(Long id, Long customerId, String customerName, String customerEmail,
+                           String accountNumber, String accountType, BigDecimal balance,
+                           String currency, String status, OffsetDateTime createdAt, OffsetDateTime updatedAt) {
         this.id = id;
         this.customerId = customerId;
+        this.customerName = customerName;
+        this.customerEmail = customerEmail;
         this.accountNumber = accountNumber;
         this.accountType = accountType;
         this.balance = balance;
@@ -35,9 +48,23 @@ public class AccountResponse {
     }
 
     public static AccountResponse fromEntity(Account account) {
+        Customer customer = account.getCustomer();
+        String fullName = null;
+        String email = null;
+        Long customerId = null;
+        if (customer != null) {
+            customerId = customer.getId();
+            String first = customer.getFirstName() != null ? customer.getFirstName().trim() : "";
+            String last = customer.getLastName() != null ? customer.getLastName().trim() : "";
+            String combined = (first + " " + last).trim();
+            fullName = combined.isEmpty() ? null : combined;
+            email = customer.getEmail();
+        }
         return new AccountResponse(
                 account.getId(),
-                account.getCustomer() != null ? account.getCustomer().getId() : null,
+                customerId,
+                fullName,
+                email,
                 account.getAccountNumber(),
                 account.getAccountType(),
                 account.getBalance(),
@@ -62,6 +89,22 @@ public class AccountResponse {
 
     public void setCustomerId(Long customerId) {
         this.customerId = customerId;
+    }
+
+    public String getCustomerName() {
+        return customerName;
+    }
+
+    public void setCustomerName(String customerName) {
+        this.customerName = customerName;
+    }
+
+    public String getCustomerEmail() {
+        return customerEmail;
+    }
+
+    public void setCustomerEmail(String customerEmail) {
+        this.customerEmail = customerEmail;
     }
 
     public String getAccountNumber() {

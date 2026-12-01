@@ -40,6 +40,17 @@ public class AccountController {
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
+    @GetMapping
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<PagedResponse<AccountResponse>> searchAccounts(
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) String accountType,
+            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size) {
+        return ResponseEntity.ok(accountService.searchAccounts(search, accountType, status, page, size));
+    }
+
     @GetMapping("/{id}")
     @PreAuthorize("@ownershipService.canAccessAccount(#id, authentication)")
     public ResponseEntity<AccountResponse> getAccountById(@PathVariable Long id) {

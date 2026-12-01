@@ -204,7 +204,14 @@ class SecurityOwnershipIntegrationTest {
         mockMvc.perform(get("/api/customers/search"))
                 .andExpect(status().isUnauthorized());
 
+        mockMvc.perform(get("/api/accounts"))
+                .andExpect(status().isUnauthorized());
+
         mockMvc.perform(get("/api/customers/search")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerAToken))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/accounts")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerAToken))
                 .andExpect(status().isForbidden());
 
@@ -232,6 +239,12 @@ class SecurityOwnershipIntegrationTest {
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].id").value(customerB.getId()));
+
+        mockMvc.perform(get("/api/accounts?search=" + accountB.getAccountNumber())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].id").value(accountB.getId()))
+                .andExpect(jsonPath("$.content[0].customerName").value("Bob Other"));
 
         mockMvc.perform(get("/api/accounts/" + accountB.getId())
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))

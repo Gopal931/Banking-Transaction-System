@@ -2,6 +2,7 @@ package com.newgen.banking.service;
 
 import com.newgen.banking.dto.AccountRequest;
 import com.newgen.banking.dto.AccountResponse;
+import com.newgen.banking.dto.PagedResponse;
 import com.newgen.banking.exception.ConflictException;
 import com.newgen.banking.exception.InvalidRequestException;
 import com.newgen.banking.exception.ResourceNotFoundException;
@@ -9,6 +10,10 @@ import com.newgen.banking.model.Account;
 import com.newgen.banking.model.Customer;
 import com.newgen.banking.repository.AccountRepository;
 import com.newgen.banking.repository.CustomerRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,6 +31,7 @@ import java.util.Set;
 public class AccountService {
 
     private static final int MAX_GENERATION_ATTEMPTS = 5;
+    private static final int MAX_PAGE_SIZE = 100;
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final Map<String, String> ACCOUNT_TYPE_PREFIXES = Map.of(
             "CHECKING", "CHK",
@@ -51,6 +57,10 @@ public class AccountService {
     public AccountResponse createAccount(AccountRequest request) {
         Customer customer = customerRepository.findById(request.getCustomerId())
                 .orElseThrow(() -> new ResourceNotFoundException("Customer not found with id: " + request.getCustomerId()));
+
+        if (!"ACTIVE".equals(customer.getStatus())) {
+            throw new ConflictException("Customer must be ACTIVE to open a bank account");
+        }
 
         String normalizedType = request.getAccountType().trim().toUpperCase();
         String typePrefix = ACCOUNT_TYPE_PREFIXES.get(normalizedType);
@@ -87,6 +97,46 @@ public class AccountService {
 
         Account savedAccount = accountRepository.save(account);
         return AccountResponse.fromEntity(savedAccount);
+    }
+
+    @Transactional(readOnly = true)
+    public PagedResponse<AccountResponse> searchAccounts(
+            String search,
+            String accountType,
+            String status,
+            int page,
+            int size) {
+        if (page < 0) {
+            throw new InvalidRequestException("Page number must be zero or positive");
+        }
+        if (size < 1 || size > MAX_PAGE_SIZE) {
+            throw new InvalidRequestException("Page size must be between 1 and " + MAX_PAGE_SIZE);
+        }
+
+        String normalizedSearch = (search != null && !search.isBlank()) ? search.trim() : null;
+        String normalizedType = (accountType != null && !accountType.isBlank())
+                ? accountType.trim().toUpperCase()
+                : null;
+        if (normalizedType != null && !ACCOUNT_TYPE_PREFIXES.containsKey(normalizedType)) {
+            throw new InvalidRequestException(
+                    "Unsupported account type '" + accountType +
+                            "'. Supported types: CHECKING, SAVINGS, MONEY_MARKET, CERTIFICATE_OF_DEPOSIT");
+        }
+
+        String normalizedStatus = (status != null && !status.isBlank())
+                ? status.trim().toUpperCase()
+                : null;
+        if (normalizedStatus != null && !ALLOWED_STATUS_TRANSITIONS.containsKey(normalizedStatus)) {
+            throw new InvalidRequestException(
+                    "Unsupported account status '" + status + "'. Supported statuses: ACTIVE, DORMANT, FROZEN, CLOSED");
+        }
+
+        Pageable pageable = PageRequest.of(
+                page, size, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
+        Page<AccountResponse> accounts = accountRepository
+                .searchAccounts(normalizedSearch, normalizedType, normalizedStatus, pageable)
+                .map(AccountResponse::fromEntity);
+        return PagedResponse.fromPage(accounts);
     }
 
      //Retrieves an account by its database ID.

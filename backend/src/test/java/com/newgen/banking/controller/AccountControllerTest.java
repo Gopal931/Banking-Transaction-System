@@ -415,6 +415,47 @@ class AccountControllerTest {
                 .andExpect(status().isBadRequest());
     }
 
+    @Test
+    @DisplayName("16. Search accounts supports search, accountType, status filters, and pagination")
+    void testSearchAccountsWithFilters() throws Exception {
+        Customer owner = new Customer("Alex", "Morgan", "alex.morgan@example.com", "+1-555-0101", "ACTIVE");
+        owner.setId(1L);
+        accountRepo.save(new Account(owner, "ACCT-CHK-11111111", "CHECKING", new java.math.BigDecimal("250.00"), "USD", "ACTIVE"));
+        accountRepo.save(new Account(owner, "ACCT-SAV-22222222", "SAVINGS", new java.math.BigDecimal("500.00"), "USD", "FROZEN"));
+
+        mockMvc.perform(get("/api/accounts")
+                        .param("search", "morgan")
+                        .param("accountType", "SAVINGS")
+                        .param("status", "FROZEN")
+                        .param("page", "0")
+                        .param("size", "10")
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].accountNumber").value("ACCT-SAV-22222222"))
+                .andExpect(jsonPath("$.content[0].customerName").value("Alex Morgan"))
+                .andExpect(jsonPath("$.totalElements").value(1));
+
+        mockMvc.perform(get("/api/accounts").param("accountType", "INVALID_TYPE"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("17. Create account rejects inactive customer with 409 CONFLICT")
+    void testCreateAccountRejectsInactiveCustomer() throws Exception {
+        Customer inactive = new Customer("Inactive", "User", "inactive@example.com", "+1-555-0199", "INACTIVE");
+        inactive.setId(99L);
+        // Inject via CustomerRepository inside setUp? Note AccountService uses customerRepo from setUp (only id 1).
+        // Verify AccountService directly when customer status is INACTIVE:
+        CustomerRepository mockCustRepo = org.mockito.Mockito.mock(CustomerRepository.class);
+        org.mockito.Mockito.when(mockCustRepo.findById(99L)).thenReturn(Optional.of(inactive));
+        AccountService isolatedService = new AccountService(accountRepo, mockCustRepo);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> isolatedService.createAccount(
+                new com.newgen.banking.dto.AccountRequest(99L, "CHECKING", java.math.BigDecimal.ZERO, "USD")))
+                .isInstanceOf(com.newgen.banking.exception.ConflictException.class)
+                .hasMessage("Customer must be ACTIVE to open a bank account");
+    }
+
     static class InMemoryAccountRepository implements AccountRepository {
         private final Map<Long, Account> store = new ConcurrentHashMap<>();
         private long idSequence = 0L;
@@ -451,6 +492,34 @@ class AccountControllerTest {
         @Override
         public Optional<Account> findByIdForUpdate(Long id) {
             return findById(id);
+        }
+
+        @Override
+        public Page<Account> searchAccounts(String search, String accountType, String status, Pageable pageable) {
+            String term = search != null ? search.trim().toLowerCase() : "";
+            List<Account> matched = store.values().stream()
+                    .filter(a -> accountType == null || accountType.isBlank() || accountType.equals(a.getAccountType()))
+                    .filter(a -> status == null || status.isBlank() || status.equals(a.getStatus()))
+                    .filter(a -> {
+                        if (term.isEmpty()) return true;
+                        boolean acctMatch = a.getAccountNumber() != null && a.getAccountNumber().toLowerCase().contains(term);
+                        var c = a.getCustomer();
+                        boolean custMatch = c != null && (
+                                (c.getFirstName() != null && c.getFirstName().toLowerCase().contains(term))
+                                || (c.getLastName() != null && c.getLastName().toLowerCase().contains(term))
+                                || (c.getEmail() != null && c.getEmail().toLowerCase().contains(term))
+                                || (c.getId() != null && String.valueOf(c.getId()).equals(term))
+                        );
+                        return acctMatch || custMatch;
+                    })
+                    .sorted(Comparator.comparing(Account::getId, Comparator.nullsLast(Comparator.reverseOrder())))
+                    .toList();
+            int start = (int) pageable.getOffset();
+            if (start >= matched.size()) {
+                return new org.springframework.data.domain.PageImpl<>(Collections.emptyList(), pageable, matched.size());
+            }
+            int end = Math.min(start + pageable.getPageSize(), matched.size());
+            return new org.springframework.data.domain.PageImpl<>(matched.subList(start, end), pageable, matched.size());
         }
 
         @Override
