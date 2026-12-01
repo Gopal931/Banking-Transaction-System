@@ -264,6 +264,17 @@ export const transferFunds = async (
 };
 
 /**
+ * Retrieve admin dashboard banking analytics via GET /api/admin/dashboard/analytics.
+ */
+export const getAdminDashboardAnalytics = async ({ startDate = '', endDate = '' } = {}) => {
+  const params = {};
+  if (startDate) params.startDate = startDate;
+  if (endDate) params.endDate = endDate;
+  const response = await api.get('/api/admin/dashboard/analytics', { params });
+  return response.data;
+};
+
+/**
  * Search and paginate all transactions (Admin) via GET /api/transactions.
  */
 export const searchAdminTransactions = async ({

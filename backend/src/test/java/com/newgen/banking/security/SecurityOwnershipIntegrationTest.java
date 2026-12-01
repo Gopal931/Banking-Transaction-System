@@ -414,4 +414,31 @@ class SecurityOwnershipIntegrationTest {
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
                 .andExpect(status().isBadRequest());
     }
+
+    @Test
+    @DisplayName("Admin dashboard analytics endpoint enforces ADMIN role and executes PostgreSQL aggregations")
+    void testAdminDashboardAnalyticsSecurityAndAggregations() throws Exception {
+        mockMvc.perform(get("/api/admin/dashboard/analytics"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/api/admin/dashboard/analytics")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerAToken))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/admin/dashboard/analytics")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.summary.totalCustomers").isNumber())
+                .andExpect(jsonPath("$.summary.totalAccounts").isNumber())
+                .andExpect(jsonPath("$.summary.totalBankBalance").isNumber())
+                .andExpect(jsonPath("$.summary.overallTransactionVolume").isNumber())
+                .andExpect(jsonPath("$.accountsByType").isArray())
+                .andExpect(jsonPath("$.accountsByStatus").isArray())
+                .andExpect(jsonPath("$.transactionTrends").isArray())
+                .andExpect(jsonPath("$.growthTrends").isArray());
+
+        mockMvc.perform(get("/api/admin/dashboard/analytics?startDate=2026-12-10&endDate=2026-12-01")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isBadRequest());
+    }
 }
