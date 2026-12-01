@@ -4,10 +4,12 @@ import com.newgen.banking.model.Account;
 import com.newgen.banking.model.AppUser;
 import com.newgen.banking.model.BankTransaction;
 import com.newgen.banking.model.Customer;
+import com.newgen.banking.model.TransactionAudit;
 import com.newgen.banking.repository.AccountRepository;
 import com.newgen.banking.repository.AppUserRepository;
 import com.newgen.banking.repository.BankTransactionRepository;
 import com.newgen.banking.repository.CustomerRepository;
+import com.newgen.banking.repository.TransactionAuditRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -16,13 +18,19 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -55,7 +63,13 @@ class SecurityOwnershipIntegrationTest {
     private BankTransactionRepository bankTransactionRepository;
 
     @Autowired
+    private TransactionAuditRepository transactionAuditRepository;
+
+    @Autowired
     private AppUserRepository appUserRepository;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     private Customer customerA;
     private Customer customerB;
@@ -106,21 +120,66 @@ class SecurityOwnershipIntegrationTest {
 
     @AfterEach
     void cleanupFixtures() {
-        if (txB != null && txB.getId() != null) {
-            bankTransactionRepository.deleteById(txB.getId());
-        }
+        List<Long> testAccountIds = new ArrayList<>();
         if (accountA != null && accountA.getId() != null) {
-            accountRepository.deleteById(accountA.getId());
+            testAccountIds.add(accountA.getId());
         }
         if (accountB != null && accountB.getId() != null) {
-            accountRepository.deleteById(accountB.getId());
+            testAccountIds.add(accountB.getId());
         }
+
+        // 1. Delete failed_transaction records referencing test-owned accounts
+        for (Long accountId : testAccountIds) {
+            jdbcTemplate.update(
+                    "DELETE FROM failed_transaction WHERE source_account_id = ? OR target_account_id = ?",
+                    accountId, accountId);
+        }
+
+        // 2. Delete transaction_audit records referencing test-owned accounts or transactions
+        for (Long accountId : testAccountIds) {
+            List<TransactionAudit> audits = transactionAuditRepository.findByAccountId(accountId);
+            if (!audits.isEmpty()) {
+                transactionAuditRepository.deleteAll(audits);
+            }
+        }
+        if (txB != null && txB.getId() != null) {
+            List<TransactionAudit> txBAudits = transactionAuditRepository.findByTransactionId(txB.getId());
+            if (!txBAudits.isEmpty()) {
+                transactionAuditRepository.deleteAll(txBAudits);
+            }
+        }
+
+        // 3. Delete all bank_transaction records referencing test-owned accounts (including txB)
+        Map<Long, BankTransaction> distinctTransactions = new LinkedHashMap<>();
+        for (Long accountId : testAccountIds) {
+            List<BankTransaction> txs = bankTransactionRepository
+                    .findByAccountId(accountId, Pageable.unpaged())
+                    .getContent();
+            for (BankTransaction tx : txs) {
+                distinctTransactions.put(tx.getId(), tx);
+            }
+        }
+        if (txB != null && txB.getId() != null) {
+            distinctTransactions.putIfAbsent(txB.getId(), txB);
+        }
+        if (!distinctTransactions.isEmpty()) {
+            bankTransactionRepository.deleteAll(distinctTransactions.values());
+        }
+
+        // 4. Delete test-owned accounts
+        for (Long accountId : testAccountIds) {
+            accountRepository.deleteById(accountId);
+        }
+
+        // 5. Delete test-owned app users
         if (userA != null && userA.getId() != null) {
             appUserRepository.deleteById(userA.getId());
         }
         if (adminUser != null && adminUser.getId() != null) {
             appUserRepository.deleteById(adminUser.getId());
         }
+
+        // 6. Delete test-owned customers
         if (customerA != null && customerA.getId() != null) {
             customerRepository.deleteById(customerA.getId());
         }
@@ -200,6 +259,78 @@ class SecurityOwnershipIntegrationTest {
         mockMvc.perform(get("/api/transactions/reference/" + txB.getTransactionReference())
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerAToken))
                 .andExpect(status().isForbidden());
+
+        // Cross-tenant deposit/withdraw/transfer mutations -> 403 Forbidden
+        mockMvc.perform(post("/api/transactions/deposit")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerAToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"accountId": %d, "amount": 25.00, "description": "Unauthorized deposit"}
+                                """.formatted(accountB.getId())))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/transactions/withdraw")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerAToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"accountId": %d, "amount": 25.00, "description": "Unauthorized withdraw"}
+                                """.formatted(accountB.getId())))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/transactions/transfer")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerAToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"sourceAccountId": %d, "targetAccountId": %d, "amount": 25.00, "description": "Unauthorized transfer"}
+                                """.formatted(accountB.getId(), accountA.getId())))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("Customer can perform deposit, withdraw, transfer on own account with idempotency")
+    void testCustomerOwnAccountTransactionsAndIdempotency() throws Exception {
+        String idemKey = "own-dep-" + UUID.randomUUID();
+        String depPayload = """
+                {"accountId": %d, "amount": 100.00, "description": "Own deposit"}
+                """.formatted(accountA.getId());
+
+        mockMvc.perform(post("/api/transactions/deposit")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerAToken)
+                        .header("Idempotency-Key", idemKey)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(depPayload))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.transactionType").value("DEPOSIT"))
+                .andExpect(jsonPath("$.updatedBalance").value(600.00));
+
+        // Replay same idempotency key -> 200 OK without applying deposit twice
+        mockMvc.perform(post("/api/transactions/deposit")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerAToken)
+                        .header("Idempotency-Key", idemKey)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(depPayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.transactionType").value("DEPOSIT"));
+
+        mockMvc.perform(post("/api/transactions/withdraw")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerAToken)
+                        .header("Idempotency-Key", "own-wd-" + UUID.randomUUID())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"accountId": %d, "amount": 50.00, "description": "Own withdraw"}
+                                """.formatted(accountA.getId())))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.updatedBalance").value(550.00));
+
+        mockMvc.perform(post("/api/transactions/transfer")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerAToken)
+                        .header("Idempotency-Key", "own-xfer-" + UUID.randomUUID())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"sourceAccountId": %d, "targetAccountId": %d, "amount": 50.00, "description": "Own transfer"}
+                                """.formatted(accountA.getId(), accountB.getId())))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.updatedBalance").value(500.00));
     }
 
     @Test
