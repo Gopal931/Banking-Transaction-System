@@ -13,6 +13,7 @@ import AdminDashboard from '../pages/admin/AdminDashboard';
 import AdminCustomersPage from '../pages/admin/AdminCustomersPage';
 import AdminAccountsPage from '../pages/admin/AdminAccountsPage';
 import AdminTransactionsPage from '../pages/admin/AdminTransactionsPage';
+import AdminReportsPage from '../pages/admin/AdminReportsPage';
 import PlaceholderPage from '../components/PlaceholderPage';
 import ProtectedAdminRoute from '../components/ProtectedAdminRoute';
 import ProtectedCustomerRoute from '../components/ProtectedCustomerRoute';
@@ -61,16 +62,7 @@ export default function AppRoutes() {
               />
             }
           />
-          <Route
-            path="reports"
-            element={
-              <PlaceholderPage
-                title="Financial Reports & Auditing"
-                description="Daily settlement totals, reconciliation reports, and regulatory audit exports."
-                backUrl="/admin/dashboard"
-              />
-            }
-          />
+          <Route path="reports" element={<AdminReportsPage />} />
         </Route>
       </Route>
 

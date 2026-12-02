@@ -275,6 +275,54 @@ export const getAdminDashboardAnalytics = async ({ startDate = '', endDate = '' 
 };
 
 /**
+ * Report 1: Top 10 accounts by completed transaction volume via GET /api/admin/reports/top-accounts.
+ */
+export const getTopAccountsReport = async () => {
+  const response = await api.get('/api/admin/reports/top-accounts');
+  return response.data;
+};
+
+/**
+ * Report 2: Deduplicated failed transactions grouped by reason via GET /api/admin/reports/failed-by-reason.
+ */
+export const getFailedByReasonReport = async () => {
+  const response = await api.get('/api/admin/reports/failed-by-reason');
+  return response.data;
+};
+
+/**
+ * Report 3: Daily completed transaction amount by type via GET /api/admin/reports/daily-by-type.
+ */
+export const getDailyByTypeReport = async ({ startDate = '', endDate = '' } = {}) => {
+  const params = {};
+  if (startDate) params.startDate = startDate;
+  if (endDate) params.endDate = endDate;
+  const response = await api.get('/api/admin/reports/daily-by-type', { params });
+  return response.data;
+};
+
+/**
+ * Report 4: Accounts exceeding minTransactions via GET /api/admin/reports/high-activity-accounts.
+ */
+export const getHighActivityAccountsReport = async ({ minTransactions = 5 } = {}) => {
+  const response = await api.get('/api/admin/reports/high-activity-accounts', {
+    params: { minTransactions },
+  });
+  return response.data;
+};
+
+/**
+ * Report 5: Complete transaction history for a customer via GET /api/admin/reports/customer-history/{customerId}.
+ */
+export const getCustomerHistoryReport = async (customerId, { startDate = '', endDate = '' } = {}) => {
+  const params = {};
+  if (startDate) params.startDate = startDate;
+  if (endDate) params.endDate = endDate;
+  const response = await api.get(`/api/admin/reports/customer-history/${customerId}`, { params });
+  return response.data;
+};
+
+/**
  * Search and paginate all transactions (Admin) via GET /api/transactions.
  */
 export const searchAdminTransactions = async ({

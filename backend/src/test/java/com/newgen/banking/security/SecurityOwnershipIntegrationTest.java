@@ -441,4 +441,47 @@ class SecurityOwnershipIntegrationTest {
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
                 .andExpect(status().isBadRequest());
     }
+
+    @Test
+    @DisplayName("Admin reports endpoints enforce ADMIN role and execute PostgreSQL report queries")
+    void testAdminReportsSecurityAndPostgresExecution() throws Exception {
+        String[] reportPaths = new String[] {
+                "/api/admin/reports/top-accounts",
+                "/api/admin/reports/failed-by-reason",
+                "/api/admin/reports/daily-by-type?startDate=2026-01-01&endDate=2026-12-31",
+                "/api/admin/reports/high-activity-accounts?minTransactions=0",
+                "/api/admin/reports/customer-history/" + customerB.getId()
+        };
+
+        for (String path : reportPaths) {
+            mockMvc.perform(get(path))
+                    .andExpect(status().isUnauthorized());
+
+            mockMvc.perform(get(path)
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerAToken))
+                    .andExpect(status().isForbidden());
+
+            mockMvc.perform(get(path)
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$").isArray());
+        }
+
+        mockMvc.perform(get("/api/admin/reports/customer-history/" + customerB.getId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].transactionReference").value(txB.getTransactionReference()));
+
+        mockMvc.perform(get("/api/admin/reports/high-activity-accounts?minTransactions=-1")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(get("/api/admin/reports/daily-by-type?startDate=2026-12-31&endDate=2026-01-01")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(get("/api/admin/reports/customer-history/999999999")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+                .andExpect(status().isNotFound());
+    }
 }
