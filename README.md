@@ -147,8 +147,15 @@ Banking Transaction Processing System/
 │   ├── seed-data.sql
 │   └── reports.sql
 │
+├── docs/
+│   ├── architecture.md
+│   ├── er-diagram.md
+│   ├── database/database-documentation.md
+│   ├── design/design-document.md
+│   └── performance/performance-benchmark.md
+│
 ├── evidence/
-│   ├── phase-5-concurrency/
+│   ├── phase-5/
 │   ├── phase-6-concurrency/
 │   ├── phase-7-idempotency-audit-security/
 │   ├── phase-8-customer-frontend/
@@ -162,6 +169,7 @@ Banking Transaction Processing System/
 - `backend/` contains the Spring Boot application and backend tests.
 - `frontend/` contains the React application.
 - `database/` contains SQL scripts for creating tables, inserting sample data, and generating reports.
+- `docs/` contains the system architecture diagram, ER diagram, technical design document, database documentation, and performance benchmark documentation.
 - `evidence/` contains test results, performance measurements, and database analysis.
 
 Architecture and ER diagrams will be added as separate documentation files.
@@ -433,7 +441,19 @@ These are previously recorded benchmark results, not results from a new executio
 
 ## 12. Documentation and Evidence
 
-The repository includes evidence of testing and development.
+### Technical Documentation
+
+| Document | Link |
+|---|---|
+| Architecture Diagram | [docs/architecture.md](docs/architecture.md) |
+| ER Diagram | [docs/er-diagram.md](docs/er-diagram.md) |
+| Technical Design Document | [docs/design/design-document.md](docs/design/design-document.md) |
+| Database Documentation | [docs/database/database-documentation.md](docs/database/database-documentation.md) |
+| Performance Benchmark | [docs/performance/performance-benchmark.md](docs/performance/performance-benchmark.md) |
+
+### Testing and Verification Evidence
+
+The repository includes evidence of testing and development:
 
 | Documentation | Location |
 |---|---|
