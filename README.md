@@ -4,9 +4,6 @@ A full-stack banking application built using **Java 25, Spring Boot, PostgreSQL,
 
 The system allows customers to manage their bank accounts and perform deposits, withdrawals, and money transfers. It also provides an Admin Dashboard to manage customers, accounts, transactions, and reports.
 
-> **Note:** This is an educational banking simulation project. It does not connect to real banks or payment networks and does not handle real money.
-
----
 
 ## Table of Contents
 
@@ -481,7 +478,5 @@ The main banking application features have been implemented, including:
 - Admin dashboard and SQL reports.
 
 The project also includes backend tests, PostgreSQL integration tests, frontend build checks, and a 50,000-transaction performance benchmark.
-
-**Known limitation:** The `/admin/failed-transactions` frontend route is still a placeholder. Failed transaction information is available through the existing dashboard and reports.
 
 This project was developed to demonstrate full-stack development, Java backend engineering, database consistency, concurrency handling, and performance analysis.

@@ -388,4 +388,37 @@ export const updateAccountStatus = async (id, status) => {
   return response.data;
 };
 
+/**
+ * Search and paginate recorded failed transactions (Admin) via GET /api/admin/failed-transactions.
+ */
+export const getAdminFailedTransactions = async ({
+  search = '',
+  transactionType = '',
+  errorCode = '',
+  page = 0,
+  size = 20,
+} = {}) => {
+  const params = { page, size };
+  if (search && search.trim()) params.search = search.trim();
+  if (transactionType) params.transactionType = transactionType;
+  if (errorCode) params.errorCode = errorCode;
+  const response = await api.get('/api/admin/failed-transactions', { params });
+  return response.data;
+};
+
+/**
+ * Paginate the logged-in customer's recorded failed transaction attempts via
+ * GET /api/customers/me/failed-transactions.
+ */
+export const getMyFailedTransactions = async ({
+  transactionType = '',
+  page = 0,
+  size = 10,
+} = {}) => {
+  const params = { page, size };
+  if (transactionType) params.transactionType = transactionType;
+  const response = await api.get('/api/customers/me/failed-transactions', { params });
+  return response.data;
+};
+
 export default api;

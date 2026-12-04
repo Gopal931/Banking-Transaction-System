@@ -13,8 +13,8 @@ import AdminDashboard from '../pages/admin/AdminDashboard';
 import AdminCustomersPage from '../pages/admin/AdminCustomersPage';
 import AdminAccountsPage from '../pages/admin/AdminAccountsPage';
 import AdminTransactionsPage from '../pages/admin/AdminTransactionsPage';
+import AdminFailedTransactionsPage from '../pages/admin/AdminFailedTransactionsPage';
 import AdminReportsPage from '../pages/admin/AdminReportsPage';
-import PlaceholderPage from '../components/PlaceholderPage';
 import ProtectedAdminRoute from '../components/ProtectedAdminRoute';
 import ProtectedCustomerRoute from '../components/ProtectedCustomerRoute';
 
@@ -52,16 +52,7 @@ export default function AppRoutes() {
           <Route path="customers" element={<AdminCustomersPage />} />
           <Route path="accounts" element={<AdminAccountsPage />} />
           <Route path="transactions" element={<AdminTransactionsPage />} />
-          <Route
-            path="failed-transactions"
-            element={
-              <PlaceholderPage
-                title="Failed & Disputed Transactions"
-                description="Investigate rejected payments, insufficient balance alerts, and system exceptions."
-                backUrl="/admin/dashboard"
-              />
-            }
-          />
+          <Route path="failed-transactions" element={<AdminFailedTransactionsPage />} />
           <Route path="reports" element={<AdminReportsPage />} />
         </Route>
       </Route>

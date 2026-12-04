@@ -27,9 +27,12 @@ import {
   DialogContent,
   DialogActions,
   Divider,
+  Tabs,
+  Tab,
 } from '@mui/material';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
+import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import RefreshIcon from '@mui/icons-material/Refresh';
@@ -37,6 +40,7 @@ import {
   getMyAccounts,
   getAccountTransactions,
   getTransactionById,
+  getMyFailedTransactions,
 } from '../../services/api';
 
 const TRANSACTION_TYPES = [
@@ -112,6 +116,15 @@ export default function CustomerTransactionsPage() {
   const [txDetailsLoading, setTxDetailsLoading] = useState(false);
   const [txDetailsError, setTxDetailsError] = useState('');
   const [selectedTx, setSelectedTx] = useState(null);
+
+  const [activeTab, setActiveTab] = useState('ledger');
+  const [failedTxns, setFailedTxns] = useState([]);
+  const [failedTotal, setFailedTotal] = useState(0);
+  const [failedPage, setFailedPage] = useState(0);
+  const [failedRowsPerPage, setFailedRowsPerPage] = useState(10);
+  const [failedTypeFilter, setFailedTypeFilter] = useState('');
+  const [loadingFailed, setLoadingFailed] = useState(false);
+  const [failedError, setFailedError] = useState('');
 
   const loadAccounts = useCallback(async () => {
     setLoadingAccounts(true);
@@ -240,6 +253,34 @@ export default function CustomerTransactionsPage() {
     };
   }, [selectedAccountId, page, rowsPerPage, appliedFilters]);
 
+  const loadFailedTransactions = useCallback(async () => {
+    setLoadingFailed(true);
+    setFailedError('');
+    try {
+      const data = await getMyFailedTransactions({
+        transactionType: failedTypeFilter,
+        page: failedPage,
+        size: failedRowsPerPage,
+      });
+      setFailedTxns(Array.isArray(data?.content) ? data.content : []);
+      setFailedTotal(typeof data?.totalElements === 'number' ? data.totalElements : 0);
+    } catch (err) {
+      setFailedError(
+        err?.response?.data?.message || err?.message || 'Unable to load failed transaction attempts.'
+      );
+      setFailedTxns([]);
+      setFailedTotal(0);
+    } finally {
+      setLoadingFailed(false);
+    }
+  }, [failedTypeFilter, failedPage, failedRowsPerPage]);
+
+  useEffect(() => {
+    if (activeTab === 'failed') {
+      loadFailedTransactions();
+    }
+  }, [activeTab, loadFailedTransactions]);
+
   const handleAccountChange = (nextId) => {
     setSelectedAccountId(nextId);
     setPage(0);
@@ -305,8 +346,14 @@ export default function CustomerTransactionsPage() {
         <Tooltip title="Refresh">
           <span>
             <IconButton
-              onClick={accounts.length === 0 ? loadAccounts : loadTransactions}
-              disabled={loadingAccounts || loadingTx}
+              onClick={
+                activeTab === 'failed'
+                  ? loadFailedTransactions
+                  : accounts.length === 0
+                    ? loadAccounts
+                    : loadTransactions
+              }
+              disabled={loadingAccounts || loadingTx || loadingFailed}
               aria-label="Refresh transactions"
             >
               <RefreshIcon />
@@ -314,6 +361,136 @@ export default function CustomerTransactionsPage() {
           </span>
         </Tooltip>
       </Box>
+
+      <Tabs
+        value={activeTab}
+        onChange={(_, nextTab) => setActiveTab(nextTab)}
+        sx={{ mb: 3, borderBottom: 1, borderColor: 'divider' }}
+      >
+        <Tab value="ledger" label="Account Transactions" />
+        <Tab value="failed" label="Failed Attempts" />
+      </Tabs>
+
+      {activeTab === 'failed' ? (
+        <Card sx={{ borderRadius: 3 }}>
+          <CardContent>
+            <Box
+              sx={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 2,
+                mb: 2,
+              }}
+            >
+              <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+                Failed Transaction Attempts
+              </Typography>
+              <FormControl size="small" sx={{ minWidth: 180 }}>
+                <InputLabel id="failed-type-label">Type</InputLabel>
+                <Select
+                  labelId="failed-type-label"
+                  label="Type"
+                  value={failedTypeFilter}
+                  onChange={(e) => {
+                    setFailedTypeFilter(e.target.value);
+                    setFailedPage(0);
+                  }}
+                >
+                  {TRANSACTION_TYPES.map((t) => (
+                    <MenuItem key={t.value || 'all'} value={t.value}>
+                      {t.label}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            </Box>
+
+            {failedError && (
+              <Alert severity="error" sx={{ mb: 2 }}>
+                {failedError}
+              </Alert>
+            )}
+
+            {loadingFailed ? (
+              <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
+                <CircularProgress size={28} />
+              </Box>
+            ) : failedTxns.length === 0 ? (
+              <Box sx={{ textAlign: 'center', py: 6 }}>
+                <WarningAmberIcon sx={{ fontSize: 44, color: 'text.disabled', mb: 1 }} />
+                <Typography variant="subtitle1" color="text.secondary">
+                  No failed transaction attempts found
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  Rejected deposits, withdrawals, or transfers on your accounts appear here.
+                </Typography>
+              </Box>
+            ) : (
+              <>
+                <TableContainer>
+                  <Table size="small">
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>Date / Time</TableCell>
+                        <TableCell>Reference</TableCell>
+                        <TableCell>Type</TableCell>
+                        <TableCell>Source</TableCell>
+                        <TableCell>Target</TableCell>
+                        <TableCell align="right">Amount</TableCell>
+                        <TableCell>Error</TableCell>
+                        <TableCell>Reason</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {failedTxns.map((item) => (
+                        <TableRow key={item.id} hover>
+                          <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                            {formatDateTime(item.failedAt)}
+                          </TableCell>
+                          <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.8rem' }}>
+                            {item.transactionReference}
+                          </TableCell>
+                          <TableCell>
+                            <Chip label={item.transactionType} size="small" variant="outlined" />
+                          </TableCell>
+                          <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.8rem' }}>
+                            {item.sourceAccountNumber ? maskAccountNumber(item.sourceAccountNumber) : '—'}
+                          </TableCell>
+                          <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.8rem' }}>
+                            {item.targetAccountNumber ? maskAccountNumber(item.targetAccountNumber) : '—'}
+                          </TableCell>
+                          <TableCell align="right" sx={{ fontWeight: 600 }}>
+                            {formatMoney(item.amount)}
+                          </TableCell>
+                          <TableCell>
+                            <Chip label={item.errorCode} size="small" color="error" />
+                          </TableCell>
+                          <TableCell>{item.errorMessage}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+                <TablePagination
+                  component="div"
+                  count={failedTotal}
+                  page={failedPage}
+                  onPageChange={(_, next) => setFailedPage(next)}
+                  rowsPerPage={failedRowsPerPage}
+                  onRowsPerPageChange={(e) => {
+                    setFailedRowsPerPage(parseInt(e.target.value, 10));
+                    setFailedPage(0);
+                  }}
+                  rowsPerPageOptions={[5, 10, 25]}
+                />
+              </>
+            )}
+          </CardContent>
+        </Card>
+      ) : (
+        <>
 
       {error && (
         <Alert
@@ -515,6 +692,8 @@ export default function CustomerTransactionsPage() {
           )}
         </CardContent>
       </Card>
+        </>
+      )}
 
       <Dialog open={txDetailsOpen} onClose={() => setTxDetailsOpen(false)} fullWidth maxWidth="sm">
         <DialogTitle sx={{ fontWeight: 700, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

@@ -81,8 +81,6 @@ export default function AccountOperationDialog({
       errors.amount = 'Amount must be greater than zero.';
     } else if (!/^\d+(\.\d{1,2})?$/.test(trimmedAmount)) {
       errors.amount = 'Amount can have at most 2 decimal places.';
-    } else if (isWithdraw && selectedAccount && numericAmount > Number(selectedAccount.balance ?? 0)) {
-      errors.amount = `Insufficient balance (available: ${formatMoney(selectedAccount.balance, selectedAccount.currency)}).`;
     }
 
     if (description.trim().length > 255) {

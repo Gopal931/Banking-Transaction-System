@@ -171,8 +171,6 @@ export default function CustomerTransferPage() {
       errors.amount = 'Amount must be greater than zero.';
     } else if (!/^\d+(\.\d{1,2})?$/.test(trimmedAmount)) {
       errors.amount = 'Amount can have at most 2 decimal places.';
-    } else if (sourceAccount && numericAmount > Number(sourceAccount.balance ?? 0)) {
-      errors.amount = `Insufficient balance (available: ${formatMoney(sourceAccount.balance, sourceAccount.currency)}).`;
     }
 
     if (description.trim().length > 255) {
@@ -335,6 +333,14 @@ export default function CustomerTransferPage() {
                   <strong>{formatMoney(sourceAccount.balance, sourceAccount.currency)}</strong>
                 </Alert>
               )}
+
+              {sourceAccount &&
+                Number(amount) > Number(sourceAccount.balance ?? 0) && (
+                  <Alert severity="warning" sx={{ mb: 1.5 }}>
+                    Entered amount exceeds available balance ({formatMoney(sourceAccount.balance, sourceAccount.currency)}).
+                    Submitting will be rejected by the server and logged in Failed Transaction History.
+                  </Alert>
+                )}
 
               {ownTargetOptions.length > 0 && (
                 <Box sx={{ mt: 2, mb: 1 }}>

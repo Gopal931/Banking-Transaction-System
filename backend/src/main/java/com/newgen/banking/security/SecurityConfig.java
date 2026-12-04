@@ -77,6 +77,7 @@ public class SecurityConfig {
 
                         // Customer self-service and owned banking endpoints
                         .requestMatchers(HttpMethod.GET, "/api/customers/me/accounts").hasRole("CUSTOMER")
+                        .requestMatchers(HttpMethod.GET, "/api/customers/me/failed-transactions").hasRole("CUSTOMER")
                         .requestMatchers(HttpMethod.GET, "/api/customers/*").hasAnyRole("ADMIN", "CUSTOMER")
                         .requestMatchers(HttpMethod.GET, "/api/customers/*/accounts").hasAnyRole("ADMIN", "CUSTOMER")
                         .requestMatchers(HttpMethod.GET, "/api/accounts/*").hasAnyRole("ADMIN", "CUSTOMER")
