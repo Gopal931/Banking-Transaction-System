@@ -2,10 +2,10 @@
 
 **Related Evidence & Source Files:**
 - [Benchmark Runner (TransactionBenchmarkRunnerTest.java)](../../backend/src/test/java/com/newgen/banking/performance/TransactionBenchmarkRunnerTest.java)
-- [Benchmark Results CSV](../../evidence/phase-6-concurrency/6.6.2-performance-benchmark/benchmark-results.csv)
-- [Benchmark Comparison](../../evidence/phase-6-concurrency/6.6.2-performance-benchmark/benchmark-comparison.md)
-- [Bottleneck Analysis](../../evidence/phase-6-concurrency/6.6.2-performance-benchmark/bottleneck-analysis.md)
-- [Benchmark Test Record](../../evidence/phase-6-concurrency/6.6.2-performance-benchmark/test-record.md)
+- [Benchmark Results CSV](../../evidence/performance-benchmark/benchmark-results.csv)
+- [Benchmark Comparison](../../evidence/performance-benchmark/benchmark-comparison.md)
+- [Bottleneck Analysis](../../evidence/performance-benchmark/bottleneck-analysis.md)
+- [Benchmark Test Record](../../evidence/performance-benchmark/test-record.md)
 - [Database Pool Configuration (application.properties)](../../backend/src/main/resources/application.properties)
 
 ---
@@ -26,7 +26,7 @@ From [TransactionBenchmarkRunnerTest.java](../../backend/src/test/java/com/newge
 
 ## 2. Benchmark Results
 
-Verified directly against [benchmark-results.csv](../../evidence/phase-6-concurrency/6.6.2-performance-benchmark/benchmark-results.csv):
+Verified directly against [benchmark-results.csv](../../evidence/performance-benchmark/benchmark-results.csv):
 
 | Workers | Transactions | Success | Failed | Elapsed Time (ms) | TPS | Max Active Conn | Max Idle Conn | Max Awaiting Conn |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -78,7 +78,7 @@ When `20` worker threads run concurrently against a `10`-connection pool, at mos
 - **HikariCP Connection-Pool Saturation:** The `50 ms` `HikariPoolMXBean` samples prove that `maximum-pool-size=10` was 100% saturated at both `10` and `20` workers, and that `20` workers introduced up to `10` threads waiting for a connection (`0` waiting at `10` workers).
 
 ### Additional Plausible Contributors (Not Directly Measured)
-As noted in [bottleneck-analysis.md](../../evidence/phase-6-concurrency/6.6.2-performance-benchmark/bottleneck-analysis.md), connection-pool saturation is not necessarily the sole contributor to the `10 -> 20` worker drop. Other plausible factors include:
+As noted in [bottleneck-analysis.md](../../evidence/performance-benchmark/bottleneck-analysis.md), connection-pool saturation is not necessarily the sole contributor to the `10 -> 20` worker drop. Other plausible factors include:
 - PostgreSQL row-level pessimistic lock contention (`SELECT ... FOR UPDATE`) across the 60-account pool, especially on `TRANSFER` operations locking two accounts.
 - JVM and OS context-switching overhead across 20 worker threads.
 - PostgreSQL WAL/fsync commit serialization on disk.

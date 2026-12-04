@@ -153,7 +153,7 @@ Banking Transaction Processing System/
 │
 ├── evidence/
 │   ├── phase-5/
-│   ├── phase-6-concurrency/
+│   ├── performance-benchmark/
 │   ├── phase-7-idempotency-audit-security/
 │   ├── phase-8-customer-frontend/
 │   └── full-stack-development-plan/
@@ -428,9 +428,9 @@ This created additional waiting and resource contention, reducing overall throug
 
 Detailed reports:
 
-- [Benchmark Comparison](evidence/phase-6-concurrency/6.6.2-performance-benchmark/benchmark-comparison.md)
-- [Bottleneck Analysis](evidence/phase-6-concurrency/6.6.2-performance-benchmark/bottleneck-analysis.md)
-- [Benchmark Results CSV](evidence/phase-6-concurrency/6.6.2-performance-benchmark/benchmark-results.csv)
+- [Benchmark Comparison](evidence/performance-benchmark/benchmark-comparison.md)
+- [Bottleneck Analysis](evidence/performance-benchmark/bottleneck-analysis.md)
+- [Benchmark Results CSV](evidence/performance-benchmark/benchmark-results.csv)
 
 These are previously recorded benchmark results, not results from a new execution.
 
@@ -458,8 +458,8 @@ The repository includes evidence of testing and development:
 | Concurrency test records | `evidence/phase-5/5.5-concurrency/5.5.2-multithreaded-tests/test-record.md` |
 | Failed transaction tests | `evidence/phase-7-idempotency-audit-security/7.4-failed-transaction-recording/test-record.md` |
 | Concurrent idempotency tests | `evidence/phase-7-idempotency-audit-security/7.6-integration-concurrency-tests/test-record.md` |
-| Performance benchmark | `evidence/phase-6-concurrency/6.6.2-performance-benchmark/` |
-| Frontend integration evidence | `evidence/phase-8-customer-frontend/admin-login-integration/frontend-integration.md` |
+| Performance benchmark | `evidence/performance-benchmark/` |
+| Sample structured JSON logs | `evidence/sample-structured-logs.json` |
 
 ---
 
