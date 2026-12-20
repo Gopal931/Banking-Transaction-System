@@ -1,0 +1,4 @@
+-------------------------------------------------------------------------------
+Test set: com.newgen.banking.service.IdempotencyIntegrationTest
+-------------------------------------------------------------------------------
+Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.363 s -- in com.newgen.banking.service.IdempotencyIntegrationTest

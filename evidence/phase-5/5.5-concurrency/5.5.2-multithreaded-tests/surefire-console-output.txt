@@ -1,0 +1,12 @@
+-------------------------------------------------------------------------------
+Test set: com.newgen.banking.service.ConcurrencyAndDeadlockIntegrationTest
+-------------------------------------------------------------------------------
+Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 14.36 s
+Execution Timestamp: 2026-12-07T14:31:54+05:30
+
+=== Concurrent Withdrawal Test Summary (10,000 -> 7,000 vs 5,000) ===
+Account ID: 1928 | Opening Balance: 10000.00
+PASSED -> Withdraw 5000.00 | txRef=TXN-20261207-c8e78456-6cfb-46be-a464-1c6b2097df60 | New Balance=5000.00
+FAILED -> Insufficient funds in account ACCT-4931531965E64FA (available: 5000.00, requested: 7000.00)
+Final Verified Balance: 5000.00
+====================================================================

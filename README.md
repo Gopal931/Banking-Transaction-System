@@ -155,8 +155,8 @@ Banking Transaction Processing System/
 │   ├── phase-5/
 │   ├── performance-benchmark/
 │   ├── phase-7-idempotency-audit-security/
-│   ├── phase-8-customer-frontend/
-│   └── full-stack-development-plan/
+│   ├── full-stack-development-plan/
+│   └── sample-structured-logs.json
 │
 └── README.md
 ```
@@ -167,9 +167,7 @@ Banking Transaction Processing System/
 - `frontend/` contains the React application.
 - `database/` contains SQL scripts for creating tables, inserting sample data, and generating reports.
 - `docs/` contains the system architecture diagram, ER diagram, technical design document, database documentation, and performance benchmark documentation.
-- `evidence/` contains test results, performance measurements, and database analysis.
-
-Architecture and ER diagrams will be added as separate documentation files.
+- `evidence/` contains test results, performance measurements, structured log samples, and database analysis.
 
 ---
 
