@@ -430,8 +430,6 @@ Detailed reports:
 - [Bottleneck Analysis](evidence/performance-benchmark/bottleneck-analysis.md)
 - [Benchmark Results CSV](evidence/performance-benchmark/benchmark-results.csv)
 
-These are previously recorded benchmark results, not results from a new execution.
-
 ---
 
 ## 12. Documentation and Evidence
