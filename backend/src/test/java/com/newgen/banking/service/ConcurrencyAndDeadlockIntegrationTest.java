@@ -17,9 +17,12 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.test.context.TestPropertySource;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -44,9 +47,14 @@ import static org.assertj.core.api.Assertions.assertThat;
  * worker directly through TransactionService without test-level @Transactional.
  */
 @SpringBootTest
+@TestPropertySource(properties = {
+        "spring.jpa.show-sql=false",
+        "spring.jpa.properties.hibernate.format_sql=false"
+})
 @EnabledIfEnvironmentVariable(named = "DB_PASSWORD", matches = ".+")
 class ConcurrencyAndDeadlockIntegrationTest {
 
+    private static final Logger log = LoggerFactory.getLogger(ConcurrencyAndDeadlockIntegrationTest.class);
     private static final long LATCH_TIMEOUT_SECONDS = 10;
     private static final long FUTURE_TIMEOUT_SECONDS = 30;
 
@@ -116,12 +124,11 @@ class ConcurrencyAndDeadlockIntegrationTest {
     void testConcurrentWithdrawalsPreventNegativeBalance() throws Exception {
         Account account = createTemporaryAccount(new BigDecimal("10000.00"));
         Long accountId = account.getId();
+        log.info("Concurrent withdrawal test started accountId={} openingBalance=10000.00", accountId);
 
         List<Callable<TransactionResponse>> tasks = List.of(
-                () -> transactionService.withdraw(
-                        new WithdrawRequest(accountId, new BigDecimal("7000.00"), "Concurrent withdrawal 7000")),
-                () -> transactionService.withdraw(
-                        new WithdrawRequest(accountId, new BigDecimal("5000.00"), "Concurrent withdrawal 5000"))
+                () -> executeLoggedWithdraw(accountId, new BigDecimal("7000.00")),
+                () -> executeLoggedWithdraw(accountId, new BigDecimal("5000.00"))
         );
 
         List<TaskOutcome<TransactionResponse>> outcomes = runConcurrently(tasks);
@@ -156,6 +163,35 @@ class ConcurrencyAndDeadlockIntegrationTest {
         List<TransactionAudit> audits = transactionAuditRepository.findByAccountId(accountId);
         assertThat(audits).hasSize(1);
         assertThat(audits.get(0).getActionType()).isEqualTo("DEBIT");
+
+        log.info("Concurrent withdrawal test verified accountId={} succeededAmount={} finalBalance={}",
+                accountId, successes.get(0).getAmount(), reloaded.getBalance());
+
+        System.out.println();
+        System.out.println("=== Concurrent Withdrawal Test Summary (10,000 -> 7,000 vs 5,000) ===");
+        System.out.printf("Account ID: %d | Opening Balance: 10000.00%n", accountId);
+        System.out.printf("PASSED -> Withdraw %s | txRef=%s | New Balance=%s%n",
+                successes.get(0).getAmount(),
+                successes.get(0).getTransactionReference(),
+                reloaded.getBalance());
+        System.out.printf("FAILED -> %s%n", failures.get(0).getMessage());
+        System.out.printf("Final Verified Balance: %s%n", reloaded.getBalance());
+        System.out.println("====================================================================");
+    }
+
+    private TransactionResponse executeLoggedWithdraw(Long accountId, BigDecimal amount) {
+        String threadName = Thread.currentThread().getName();
+        try {
+            TransactionResponse response = transactionService.withdraw(
+                    new WithdrawRequest(accountId, amount, "Concurrent withdrawal " + amount));
+            log.info("Thread [{}] withdraw amount={} -> SUCCESS txRef={} updatedBalance={}",
+                    threadName, amount, response.getTransactionReference(), response.getUpdatedBalance());
+            return response;
+        } catch (RuntimeException ex) {
+            log.warn("Thread [{}] withdraw amount={} -> FAILED reason={}",
+                    threadName, amount, ex.getMessage());
+            throw ex;
+        }
     }
 
     @Test
