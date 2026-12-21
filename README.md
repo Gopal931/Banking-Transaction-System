@@ -112,6 +112,7 @@ This project is not only about creating basic banking operations. It also focuse
 | Database | PostgreSQL |
 | Connection Pool | HikariCP |
 | Email | Spring Mail |
+| API Documentation | OpenAPI 3 / Swagger UI (springdoc-openapi) |
 | Frontend | React 19, Vite |
 | UI | Material UI |
 | API Communication | Axios |
@@ -343,6 +344,15 @@ GET  /api/transactions
 ```
 
 Transaction requests can include an `Idempotency-Key` header to prevent duplicate processing when a request is retried.
+
+### Interactive API Documentation (Swagger UI)
+
+When running the backend locally (non-`prod` profile), interactive OpenAPI 3 documentation is available at:
+
+- **Swagger UI:** `http://localhost:8080/swagger-ui/index.html`
+- **OpenAPI JSON Spec:** `http://localhost:8080/v3/api-docs`
+
+To test protected endpoints in Swagger UI, obtain an `accessToken` from `POST /api/auth/admin/login` or `POST /api/auth/customer/login` and paste it into the **Authorize** (`bearerAuth`) dialog. Swagger UI and `/v3/api-docs` are disabled when `SPRING_PROFILES_ACTIVE=prod`.
 
 ---
 
